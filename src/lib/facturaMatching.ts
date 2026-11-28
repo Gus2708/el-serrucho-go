@@ -101,6 +101,7 @@ export type EvidenceSource =
   | 'codigo_interno'
   | 'codigo_barras'
   | 'referencia'
+  | 'descripcion_codigo'
   | 'descripcion';
 
 export interface CandidateEvidence {
@@ -251,6 +252,7 @@ interface PreparedProduct {
   readonly product: Producto;
   readonly placeholder: boolean;
   readonly codes: readonly (readonly [EvidenceSource, string | null])[];
+  readonly descriptionCodes: ReadonlySet<string>;
   readonly trigrams: ReadonlySet<string>;
   readonly attributes: Attributes;
   readonly unit: string | null;
@@ -324,6 +326,35 @@ function normalizeCode(value: string | null | undefined): string | null {
   if (isAbsentIdentifier(value)) return null;
   const key = (value ?? '').normalize('NFKC').replace(/\s+/g, '').toUpperCase();
   return key === '' ? null : key;
+}
+
+// Supplier codes inside a catalog description: both letters and digits, 4+ characters once dashes and dots are
+// dropped, and not a plain measure ('20V', '25MM', '1/2PLG', 'M8X50', '2X4X8'). Whole words only, never substrings.
+const MEASURE_UNIT = '(?:MM|CM|MTS?|M|VAC|VDC|V|KW|W|HP|MAH|AH|AMPS?|A|KGS?|GR?|LBS?|LTS?|L|ML|GAL|OZ|NM|PSI|RPM|HZ|PCS|PZAS?|UND|PULG|PLG|IN|CAL|AWG|T|X)';
+const MEASURE = new RegExp(`^(?:M|X|CAL)?(?:[\\d/]+${MEASURE_UNIT})*[\\d/]*$`);
+const MAX_CODE_WORDS = 4;
+// A code split over several words must be longer, so 'X 100' never reads as a code.
+const MIN_SPLIT_CODE_LENGTH = 6;
+
+function compactCode(value: string | null | undefined): string {
+  return normalizeCode(value)?.replace(/[-.]/g, '') ?? '';
+}
+
+function isCodeLike(key: string): boolean {
+  return key.length >= 4 && /[A-Z]/.test(key) && /\d/.test(key) && !MEASURE.test(key);
+}
+
+function descriptionCodes(description: string): Set<string> {
+  const words = description.split(/[\s,;:()[\]{}"']+/).map(compactCode).filter(Boolean);
+  const codes = new Set<string>();
+  words.forEach((_, start) => {
+    let key = '';
+    words.slice(start, start + MAX_CODE_WORDS).forEach((word, offset) => {
+      key += word;
+      if (isCodeLike(key) && (offset === 0 || key.length >= MIN_SPLIT_CODE_LENGTH)) codes.add(key);
+    });
+  });
+  return codes;
 }
 
 // A leading '[CODE]' that repeats the printed code is matching noise; the printed fields themselves stay literal.
@@ -474,6 +505,7 @@ function prepareProduct(product: Producto): PreparedProduct {
       ['codigo_barras', normalizeCode(product.codigo_barras)],
       ['referencia', normalizeCode(product.referencia)],
     ],
+    descriptionCodes: descriptionCodes(product.descripcion ?? ''),
     trigrams: trigramSet(text),
     attributes: extractAttributes(text),
     unit: unitKey(product.unidad),
@@ -646,6 +678,7 @@ function matchLine(line: ExtraidaLinea, index: number, ctx: MatchContext): LineM
   const aliases = resolveAliases(code, lineUnit, ctx);
   const lineTrigrams = trigramSet(text);
   const lineAttributes = extractAttributes(text);
+  const codeKey = compactCode(code);
   const candidates: MatchCandidate[] = [];
   const excluded: ExcludedCandidate[] = [];
   const incompatibleCodeIds: string[] = [];
@@ -660,6 +693,10 @@ function matchLine(line: ExtraidaLinea, index: number, ctx: MatchContext): LineM
     prepared.codes.forEach(([source, key]) => {
       if (code !== null && key === code) sources.push(source);
     });
+    // A matching catalog code field already says it; the description label only adds what the fields miss.
+    if (!sources.some((source) => source !== 'alias') && prepared.descriptionCodes.has(codeKey)) {
+      sources.push('descripcion_codigo');
+    }
     const score = text === '' ? null : similarity(lineTrigrams, prepared.trigrams);
     const fuzzy = !prepared.placeholder && score !== null && score >= bounds.minSimilarity;
     const retrieved = !prepared.placeholder && (hybrid.has(product.codigo_interno) || remembered === product.codigo_interno);

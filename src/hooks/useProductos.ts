@@ -61,6 +61,40 @@ export function isPlaceholder(p: Producto): boolean {
   return /^[.\s]+$/.test(desc) || desc.length <= 2;
 }
 
+/** PostgREST `or` clauses for the inventory search, or null when there is nothing to search. */
+export function buildSearchClauses(search: string): string | null {
+  const trimmed = normalizeSearchTerm(search).trim();
+  if (!trimmed) return null;
+  // NOTE: referencia no está en la vista — solo buscar en columnas existentes
+  const columns = ['descripcion', 'codigo_interno', 'codigo_barras'];
+  const isCode39Wrapped = /^\*[^*\s]+\*$/.test(trimmed);
+  if (trimmed.includes('*') && !isCode39Wrapped) {
+    // Wildcard mode: busca en cualquier posición
+    const words = trimmed.replace(/\*/g, '').trim().split(/\s+/).filter(w => w.length > 0);
+    const pattern = `%${words.join('%')}%`;
+    return columns.map(column => `${column}.ilike.${pattern}`).join(',');
+  }
+
+  const variants = buildBarcodeSearchVariants(trimmed);
+  if (variants.length > 1 || /^\d{6,}$/.test(trimmed)) {
+    // Modo código de barras: busca todas las variantes equivalentes (UPC-E, UPC-A, EAN-13, ITF-14, Codabar, Code 39)
+    return variants.flatMap(v => [
+      `codigo_barras.eq.${v}`,
+      `codigo_interno.ilike.${v}%`,
+      `codigo_barras.ilike.${v}%`,
+    ]).join(',');
+  }
+
+  // Strict mode: busca por prefijo en nombre y código
+  const clauses = columns.map(column => `${column}.ilike.${trimmed}%`);
+  // A supplier code sits anywhere in the name; '%' for dashes and dots also reaches the spaced spelling.
+  // shortcut: a term typed without dashes does not find a dashed code; needs a normalized column or RPC.
+  if (/^(?=.*[A-Z])(?=.*\d)[A-Z0-9./-]{4,}$/.test(trimmed)) {
+    clauses.unshift(`descripcion.ilike.%${trimmed.replace(/[-.]/g, '%')}%`);
+  }
+  return clauses.join(',');
+}
+
 async function fetchProductos(
   search: string,
   filter: StockFilter,
@@ -103,34 +137,8 @@ async function fetchProductos(
     .order('descripcion')
     .range(offset, offset + PAGE_SIZE - 1);
 
-  const trimmed = normalizeSearchTerm(search).trim();
-  if (trimmed) {
-    const isCode39Wrapped = /^\*[^*\s]+\*$/.test(trimmed);
-    if (trimmed.includes('*') && !isCode39Wrapped) {
-      // Wildcard mode: busca en cualquier posición
-      const clean = trimmed.replace(/\*/g, '').trim();
-      const words = clean.split(/\s+/).filter(w => w.length > 0);
-      const pattern = `%${words.join('%')}%`;
-      // NOTE: referencia no está en la vista — solo buscar en columnas existentes
-      query = query.or(`descripcion.ilike.${pattern},codigo_interno.ilike.${pattern},codigo_barras.ilike.${pattern}`);
-    } else {
-      const variants = buildBarcodeSearchVariants(trimmed);
-      if (variants.length > 1 || /^\d{6,}$/.test(trimmed)) {
-        // Modo código de barras: busca todas las variantes equivalentes (UPC-E, UPC-A, EAN-13, ITF-14, Codabar, Code 39)
-        const clauses = variants.flatMap(v => [
-          `codigo_barras.eq.${v}`,
-          `codigo_interno.ilike.${v}%`,
-          `codigo_barras.ilike.${v}%`,
-        ]);
-        query = query.or(clauses.join(','));
-      } else {
-        // Strict mode: busca por prefijo en nombre y código
-        const term = `${trimmed}%`;
-        // NOTE: referencia no está en la vista — solo buscar en columnas existentes
-        query = query.or(`descripcion.ilike.${term},codigo_interno.ilike.${term},codigo_barras.ilike.${term}`);
-      }
-    }
-  }
+  const clauses = buildSearchClauses(search);
+  if (clauses) query = query.or(clauses);
 
   switch (filter) {
     case 'sin_stock':

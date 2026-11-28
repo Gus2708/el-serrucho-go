@@ -59,6 +59,13 @@ The photo viewer and camera retain their existing guarded behavior.
   are checked before filtering, and strong competitors remain available.
   Without an identifier, semantic leads remain suggestions; relevance is not
   proof of identity or an accuracy guarantee.
+- A supplier code written inside a product's description counts as code
+  evidence (`descripcion_codigo`). Both sides ignore case, spaces, dashes and
+  dots. The code needs letters and digits, at least 4 characters, whole words,
+  and must not be a plain measure (`20V`, `25MM`, `M8X50`).
+- Inventory search looks for a code-like term (letters and digits, no spaces)
+  anywhere in the description. A term typed without dashes does not find a
+  dashed code.
 - A new product still needs its captured code and a clean current collision
   check. Capturing a code alone does not create a catalog product.
 - Changing the invoice, photo, session or review invalidates pending work as

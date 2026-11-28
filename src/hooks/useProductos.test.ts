@@ -4,7 +4,7 @@ jest.mock('../lib/supabase', () => ({
   supabase: {},
 }));
 
-import { buildBarcodeSearchVariants, cleanScannedBarcode } from './useProductos';
+import { buildBarcodeSearchVariants, buildSearchClauses, cleanScannedBarcode } from './useProductos';
 
 describe('buildBarcodeSearchVariants & cleanScannedBarcode', () => {
   it('preserves the exact removed-control set and all other byte values', () => {
@@ -82,5 +82,36 @@ describe('buildBarcodeSearchVariants & cleanScannedBarcode', () => {
   it('mantiene un EAN-13 estándar', () => {
     const variants = buildBarcodeSearchVariants('7591234000018');
     expect(variants).toContain('7591234000018');
+  });
+});
+
+describe('buildSearchClauses', () => {
+  it('finds a code-like term anywhere in descripcion, ignoring dash and dot spelling', () => {
+    expect(buildSearchClauses('A367-SD-10DR')).toBe(
+      'descripcion.ilike.%A367%SD%10DR%,descripcion.ilike.A367-SD-10DR%,' +
+      'codigo_interno.ilike.A367-SD-10DR%,codigo_barras.ilike.A367-SD-10DR%',
+    );
+    expect(buildSearchClauses('a367sd10dr')).toContain('descripcion.ilike.%A367SD10DR%');
+  });
+
+  it.each(['MARTILLO', 'TUBO PVC', '20V', 'A36', '4X4 PVC', 'AB,1(2)'])('keeps the prefix search for %s', term => {
+    expect(buildSearchClauses(term)).toBe(
+      `descripcion.ilike.${term}%,codigo_interno.ilike.${term}%,codigo_barras.ilike.${term}%`,
+    );
+  });
+
+  it('keeps barcode variant search', () => {
+    expect(buildSearchClauses('7591234000018')).toContain('codigo_barras.eq.7591234000018,codigo_interno.ilike.7591234000018%');
+    expect(buildSearchClauses('7591234000018')).not.toContain('descripcion');
+  });
+
+  it('keeps wildcard search', () => {
+    expect(buildSearchClauses('*tubo pvc')).toBe(
+      'descripcion.ilike.%TUBO%PVC%,codigo_interno.ilike.%TUBO%PVC%,codigo_barras.ilike.%TUBO%PVC%',
+    );
+  });
+
+  it('returns null for a blank term', () => {
+    expect(buildSearchClauses('   ')).toBeNull();
   });
 });

@@ -1267,3 +1267,52 @@ describe('matchInvoiceLines: conservative relevance under dominant corroborated 
     expect(withRemembered.feedback).toEqual(feedback[0]);
   });
 });
+
+describe('matchInvoiceLines: supplier code written inside the catalog description', () => {
+  const DRAIN = prod('D1', 'DESAGUE DE PISO 4 ANTIOLOR REDONDO GRIVEN A367-SD-10DR');
+  const drainLine = (code: string) =>
+    line(1, { codigoProveedor: code, descripcion: 'Desague de piso 4 antiolor redondo', unidad: 'UND' });
+  const sources = (code: string, product: Producto) =>
+    run([drainLine(code)], [product])[0].candidates.flatMap((c) => c.evidence.map((e) => e.source));
+
+  it.each(['A367-SD-10DR', 'a367sd10dr', 'A367 SD 10DR', 'A367.SD.10DR'])('treats %s as code evidence', (code) => {
+    expect(sources(code, DRAIN)).toContain('descripcion_codigo');
+  });
+
+  it('matches a code the description writes with spaces or inside brackets', () => {
+    expect(sources('A367-SD-10DR', prod('D2', 'Desague redondo (A367 SD 10DR)'))).toContain('descripcion_codigo');
+  });
+
+  it('counts the description code as identifier support', () => {
+    const match = run([drainLine('A367-SD-10DR')], [DRAIN, prod('D3', 'Desague de piso 4 redondo')])[0];
+    expect(match.candidates[0].codigoInterno).toBe('D1');
+    expect(describeCandidateSupport(match.candidates[0], match).identifiers).toEqual(['descripcion_codigo']);
+  });
+
+  it.each([
+    ['A367-SD', 'Desague A367-SD-10DR'],
+    ['A367-SD-10D', 'Desague A367-SD-10DR'],
+    ['100367', 'Desague 100367'],
+    ['GRIVEN', 'Desague GRIVEN'],
+    ['A36', 'Desague A36'],
+    ['20V', 'Taladro 20V'],
+    ['710W', 'Taladro 710W'],
+    ['25MM', 'Tubo 25MM'],
+    ['M8X50', 'Perno M8X50'],
+    ['1/2PLG', 'Codo 1/2PLG'],
+    ['2X4X8', 'Liston 2X4X8'],
+    ['X100', 'Broca X 100'],
+  ])('does not read %s in "%s" as code evidence', (code, description) => {
+    expect(sources(code, prod('D4', description))).not.toContain('descripcion_codigo');
+  });
+
+  it('does not add a second code label when a catalog code field already matches', () => {
+    expect(sources('A367-SD-10DR', { ...DRAIN, codigo_barras: 'A367-SD-10DR' }).filter((s) => s !== 'descripcion'))
+      .toEqual(['codigo_barras']);
+  });
+
+  it('keeps two products citing the same code as an ambiguity for a human', () => {
+    const match = run([drainLine('A367-SD-10DR')], [DRAIN, { ...DRAIN, codigo_interno: 'D5' }])[0];
+    expect(match.conflicts).toContainEqual({ code: 'ambiguous_code', codigosInternos: ['D1', 'D5'] });
+  });
+});
