@@ -398,3 +398,9 @@ are excluded from the publication candidate.
 The database migration was applied earlier during the authorized schema rollout.
 A draft review or merge does not authorize applying it again, changing inventory,
 creating purchases, publishing an app build or deploying this feature.
+
+## Compact amounts and shared supplier selection
+
+The invoice editor and Compras use ProveedorPickerModal over the existing cached active-supplier query. Invoice selection is an atomic code/name local edit with source, session, version and picker-generation checks; it never creates a supplier or refreshes aliases from an unsaved choice. Loading, retryable error and empty search results are distinct.
+
+FacturaImporteControl is presentational: the caller owns exact values and all price edits. The line keeps printed and net costs distinct, retains existing invalid/unapplied-price and non-USD guards, and moves descriptive pricing copy into the existing secondary disclosure. Payloads and financial calculations are unchanged.

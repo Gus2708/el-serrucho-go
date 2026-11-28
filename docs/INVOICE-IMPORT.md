@@ -112,3 +112,10 @@ usability, native camera/keyboard behavior or a successful production deployment
 Earlier partial reports remain historical, not relabelled as successful runs.
 No external invoice-reading call or real business write was made during this
 verification. At that local checkpoint, the new interface had not been published.
+
+## Simple amounts and existing suppliers
+
+- Choose an existing active supplier by name or RIF with the same picker as Compras. Selecting changes the local invoice draft only; save explicitly. Cancelling does not change the supplier.
+- Selecting stores the supplier code and name together. Editing the name manually clears its database link; OCR header text never assigns an internal supplier code.
+- Read the printed cost beside Venta USD. Costo neto / unidad appears separately only when discounts or stock-unit conversion make it different. Pricing explanations remain in Mas opciones; invalid or unapplied price warnings stay visible.
+- Current catalog selling prices already include IVA. Clearing a price leaves it empty; explicitly adopt an unapplied catalog price or type a replacement before confirming. No calculation or server policy changed.
