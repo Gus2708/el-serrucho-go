@@ -31,6 +31,7 @@ import { reanudarBorradorCompra } from '../hooks/useBorradores';
 import FacturaRevisionCabecera, { Boton, BotonDespliegue, ConfirmacionesCompra, Entrada, ListasTecnicasCabecera, Texto, avisoImporteOculto, formatoUsdExacto } from './FacturaRevisionCabecera';
 import FacturaRevisionLinea from './FacturaRevisionLinea';
 import FacturaRevisionPos from './FacturaRevisionPos';
+import FacturaProductosSkeleton from './FacturaProductosSkeleton';
 import ProductoPickerModal from './ProductoPickerModal';
 
 export type { EtapaRevision } from '../lib/facturaRevisionPasos';
@@ -626,7 +627,12 @@ export default function FacturaRevisionView(props: FacturaRevisionViewProps): Re
   function renderSinContenido(): React.JSX.Element | null {
     if (control.carga !== 'listo') return null;
     if (control.ocupado === 'extrayendo') {
-      return <Texto testID="revision-leyendo" tone="primary" live>Buscando productos…</Texto>;
+      return (
+        <View style={styles.bloque}>
+          <Texto testID="revision-leyendo" tone="primary" live>Buscando productos…</Texto>
+          <FacturaProductosSkeleton count={3} testID="revision-skeleton-extrayendo" />
+        </View>
+      );
     }
     if (intentoFallido) {
       return (
@@ -882,6 +888,9 @@ export default function FacturaRevisionView(props: FacturaRevisionViewProps): Re
           <ScrollView testID="revision-productos-lista" style={styles.panelLista} contentContainerStyle={styles.contenidoPanel} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
             <FacturaRevisionCabecera key={facturaId} efectiva={efectiva!} decisiones={decisiones} tipoDocumento={contenido?.cabecera.tipoDocumento ?? null} calculo={calculo!} onEditar={control.editar} ajustes={ajustesFactura} />
             {renderControlesProductos()}
+            {contenido !== null && control.candidatosDe !== contenido.extraccion_id && !control.catalogoParcial ? (
+              <FacturaProductosSkeleton count={2} label="Buscando coincidencias en inventario…" testID="revision-skeleton-matching" />
+            ) : null}
             {lineasVisibles(lineas).map(({ linea, index }) => renderLinea(linea, index, 'fila'))}
             {renderAgregar()}
             {renderDetallesLeer()}

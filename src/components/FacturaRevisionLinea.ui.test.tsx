@@ -332,14 +332,28 @@ describe('partial catalog without candidates', () => {
 });
 
 describe('quantity and cost in the detail', () => {
-  it('shows the document quantity and unit cost without opening anything, each under a short persistent label', () => {
-    draw(props(undefined));
-    expect(textos(`${ID}-lectura`)).toEqual(['Cantidad', '1 UND', 'Costo factura', '$22.00']);
+  it('shows the document quantity and editable unit cost under short persistent labels', () => {
+    const onEditar = jest.fn(() => ({ ok: true as const }));
+    draw(props(undefined, { onEditar }));
+    expect(textos(`${ID}-cantidad-leida`)).toEqual(['1 UND']);
+    expect(screen.getByText('CANTIDAD')).toBeTruthy();
+    expect(screen.getByText('COSTO ($)')).toBeTruthy();
+    expect(screen.getByTestId(`${ID}-costo-factura`).props.value).toBe('22.00');
+
+    fireEvent.changeText(screen.getByTestId(`${ID}-costo-factura`), '2.76');
+    expect(onEditar).toHaveBeenCalledWith({
+      tipo: 'linea_escalar',
+      lineaId: 'linea-7',
+      campo: 'precioUnitario',
+      valor: '2.76',
+      motivo: 'Costo editado manualmente',
+    });
   });
 
   it('hides the cost for a document that is not confirmed USD', () => {
     draw(props(undefined, { esUsd: false, moneda: 'VES' }));
-    expect(textos(`${ID}-lectura`)).toEqual(['Cantidad', '1 UND']);
+    expect(textos(`${ID}-cantidad-leida`)).toEqual(['1 UND']);
+    expect(screen.queryByTestId(`${ID}-costo-factura`)).toBeNull();
     expect(textos(`${ID}-pvp-oculto`)).toEqual(['Importe oculto: moneda VES sin conversión aprobada a USD']);
     expect(textos(`${ID}-precio`).join(' ')).not.toContain('22');
   });
@@ -497,15 +511,14 @@ describe('detected cost next to the selling price (S2)', () => {
   const calculo = (over: Partial<CalculoLinea>): CalculoLinea => ({ lineaId: 'linea-7', costoNetoUnitarioStock: '22.00', ...over } as CalculoLinea);
   const precio = () => within(screen.getByTestId(`${ID}-precio`));
 
-  it('shows the printed cost once, as a read-only reference beside the labelled selling price', () => {
+  it('shows the Compras-style COSTO ($) and PRECIO ($) inputs side by side', () => {
     draw(props(undefined, { calculo: calculo({}) }));
-    expect(precio().getByTestId(`${ID}-lectura`)).toBeTruthy();
+    expect(precio().getByTestId(`${ID}-cantidad-leida`)).toBeTruthy();
+    expect(precio().getByTestId(`${ID}-costo-factura`).props.value).toBe('22.00');
     expect(precio().getByTestId(`${ID}-pvp-valor`)).toBeTruthy();
-    expect(precio().getByText('Venta USD')).toBeTruthy();
+    expect(precio().getByText('COSTO ($)')).toBeTruthy();
+    expect(precio().getByText('PRECIO ($)')).toBeTruthy();
     expect(screen.getByTestId(`${ID}-pvp-valor`).props.accessibilityLabel).toBe('Precio de venta (USD)');
-    expect(screen.queryByTestId(`${ID}-lectura-corregir`)).toBeNull();
-    expect(screen.queryAllByText('Costo factura')).toHaveLength(1);
-    expect(screen.queryAllByText('$22.00')).toHaveLength(1);
     expect(screen.queryByTestId(`${ID}-pvp-costo-neto`)).toBeNull();
   });
 
@@ -513,7 +526,7 @@ describe('detected cost next to the selling price (S2)', () => {
     draw(props(undefined, { calculo: calculo({ costoNetoUnitarioStock: '1.6' }), tipoDocumento: 'nota_entrega' }));
     expect(textos(`${ID}-pvp-costo-neto`)).toEqual(['Costo neto / unidad', '$1.60']);
     expect(precio().getByTestId(`${ID}-pvp-costo-neto`)).toBeTruthy();
-    expect(textos(`${ID}-lectura`)).toContain('$22.00');
+    expect(screen.getByTestId(`${ID}-costo-factura`).props.value).toBe('22.00');
     expect(screen.getByTestId(`${ID}-pvp-valor`).props.placeholder).toBe('$2.08');
     expect(textos(`${ID}-pvp-valor-nota`)).toEqual(['Déjalo vacío para usar el precio sugerido.']);
     // The applied suggestion is no action to take: its sentence moves to the existing disclosure.

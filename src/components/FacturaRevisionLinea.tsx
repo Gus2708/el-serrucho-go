@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { scaleFont } from '../theme/responsive';
 import { useTheme } from '../theme/ThemeContext';
@@ -238,6 +238,7 @@ export default function FacturaRevisionLinea(props: FacturaRevisionLineaProps): 
   const [cambiarFactor, setCambiarFactor] = useState(false);
   const [corregir, setCorregir] = useState(false);
   const [mas, setMas] = useState(false);
+  const [costoDraft, setCostoDraft] = useState<string | null>(null);
   const codigo = efectiva.campos.codigoProveedor.valor;
   const confianza = efectiva.lecturaOcr?.confianza ?? null;
   const esManual = efectiva.numeroLinea === null;
@@ -542,35 +543,82 @@ export default function FacturaRevisionLinea(props: FacturaRevisionLineaProps): 
     return unidad ? `${cantidad} ${unidad}` : cantidad;
   }
 
+  function handleCostoChange(v: string): void {
+    const val = v.replace(',', '.');
+    setCostoDraft(val);
+    const trimmed = val.trim();
+    if (/^\d+(?:\.\d{1,6})?$/.test(trimmed) && Number(trimmed) > 0) {
+      onEditar({
+        tipo: 'linea_escalar',
+        lineaId,
+        campo: 'precioUnitario',
+        valor: trimmed,
+        motivo: 'Costo editado manualmente',
+      });
+    }
+  }
+
   function renderPrecioVenta(): React.JSX.Element {
     const hint = existente || textoPendiente !== null ? 'Precio con IVA incluido.' : 'Déjalo vacío para usar el precio sugerido.';
+    const decimalKeyboard = Platform.OS === 'ios' ? 'numbers-and-punctuation' : 'decimal-pad';
+    const costoValue = costoDraft ?? efectiva.campos.precioUnitario.valor ?? '';
+    const precioValue = textoPendiente ?? borradorPrecio ?? precioVenta ?? '';
     return (
       <Seccion testID={`${id}-precio`} titulo="Costo y precio de venta">
-        <View style={styles.importes}>
-          <View testID={`${id}-lectura`} style={styles.lectura}>
-            <FacturaImporteControl testID={`${id}-cantidad-leida`} label="Cantidad" valor={cantidadLeida()} />
-            {oculto ? null : <FacturaImporteControl testID={`${id}-costo-factura`} label="Costo factura" valor={formatoUsdExacto(efectiva.campos.precioUnitario.valor)} />}
+        <View style={styles.itemBottom}>
+          <View style={styles.fieldColumn}>
+            <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>CANTIDAD</Text>
+            <View testID={`${id}-cantidad-leida`} style={[styles.fieldReadonly, { borderColor: colors.border, backgroundColor: colors.surfaceAlt ?? colors.bg }]}>
+              <Text style={[styles.fieldReadonlyText, { color: colors.text }]} numberOfLines={1}>
+                {cantidadLeida()}
+              </Text>
+            </View>
           </View>
-          {!oculto && costoNetoDistinto ? (
-            <FacturaImporteControl testID={`${id}-pvp-costo-neto`} label="Costo neto / unidad" valor={formatoUsdExacto(costoNetoUnitario)} />
-          ) : null}
+
           {oculto ? null : (
-            <FacturaImporteControl
-              testID={`${id}-pvp-valor`}
-              label="Venta USD"
-              nota={hint}
-              entrada={{
-                // Only a saved or typed price is the value: an unapplied catalog price stays the placeholder, so clearing
-                // the field leaves it empty instead of snapping back to the catalog figure.
-                value: textoPendiente ?? borradorPrecio ?? precioVenta ?? '',
-                onChangeText: textoPendiente === null ? cambiarPrecio : cambiarPrecioPendiente,
-                placeholder: placeholderPrecio(),
-                accessibilityLabel: 'Precio de venta (USD)',
-                accessibilityHint: hint,
-              }}
-            />
+            <View style={styles.fieldColumn}>
+              <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>COSTO ($)</Text>
+              <TextInput
+                testID={`${id}-costo-factura`}
+                accessibilityLabel="Costo unitario (USD)"
+                style={[styles.fieldInput, { color: colors.text, borderColor: colors.border, backgroundColor: colors.surfaceAlt ?? colors.bg }]}
+                keyboardType={decimalKeyboard}
+                value={costoValue}
+                onChangeText={handleCostoChange}
+                onBlur={() => setCostoDraft(null)}
+                placeholder="0.00"
+                placeholderTextColor={colors.textMuted}
+                selectTextOnFocus
+              />
+            </View>
+          )}
+
+          {oculto ? null : (
+            <View style={styles.fieldColumn}>
+              <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>PRECIO ($)</Text>
+              <TextInput
+                testID={`${id}-pvp-valor`}
+                accessibilityLabel="Precio de venta (USD)"
+                accessibilityHint={hint}
+                style={[styles.fieldInput, { color: colors.text, borderColor: colors.border, backgroundColor: colors.surfaceAlt ?? colors.bg }]}
+                keyboardType={decimalKeyboard}
+                value={precioValue}
+                onChangeText={textoPendiente === null ? cambiarPrecio : cambiarPrecioPendiente}
+                placeholder={placeholderPrecio()}
+                placeholderTextColor={colors.textMuted}
+                selectTextOnFocus
+              />
+            </View>
           )}
         </View>
+        {oculto ? null : (
+          <Text testID={`${id}-pvp-valor-nota`} style={[styles.notaCampo, { color: colors.textMuted }]}>
+            {hint}
+          </Text>
+        )}
+        {!oculto && costoNetoDistinto ? (
+          <FacturaImporteControl testID={`${id}-pvp-costo-neto`} label="Costo neto / unidad" valor={formatoUsdExacto(costoNetoUnitario)} />
+        ) : null}
         {oculto ? (
           <Texto testID={`${id}-pvp-oculto`} small tone="warning">{oculto}</Texto>
         ) : (
@@ -753,4 +801,23 @@ const styles = StyleSheet.create({
   caja: { borderWidth: 0.5, borderRadius: 10, padding: 10, gap: 6 },
   importes: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', gap: 12 },
   lectura: { flexDirection: 'row', flexGrow: 1, flexBasis: 240, gap: 12 },
+  itemBottom: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  fieldColumn: { flex: 1, gap: 4 },
+  fieldLabel: { fontSize: scaleFont(9), fontFamily: 'JetBrainsMono_500Medium', textTransform: 'uppercase', letterSpacing: 0.3 },
+  fieldReadonly: { height: 36, borderWidth: 1, borderRadius: 8, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center' },
+  fieldReadonlyText: { fontSize: scaleFont(13), fontFamily: 'JetBrainsMono_700Bold' },
+  fieldInput: {
+    fontSize: scaleFont(14),
+    fontFamily: 'JetBrainsMono_700Bold',
+    textAlign: 'center',
+    textAlignVertical: 'center',
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 4,
+    paddingVertical: 0,
+    includeFontPadding: false,
+    height: 36,
+    fontVariant: ['tabular-nums'],
+  } as any,
+  notaCampo: { fontSize: scaleFont(11), fontFamily: 'JetBrainsMono_400Regular', lineHeight: scaleFont(16) },
 });
