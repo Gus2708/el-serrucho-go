@@ -9,7 +9,6 @@ import {
   TextInput,
   ActivityIndicator,
   Modal,
-  FlatList,
   Platform,
   KeyboardAvoidingView,
 } from 'react-native';
@@ -22,7 +21,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { useDeviceSize } from '../hooks/useDeviceSize';
 import { notify, confirm } from '../lib/notify';
 import { supabase, Producto } from '../lib/supabase';
-import { useProveedores, Proveedor } from '../hooks/useProveedores';
+import type { Proveedor } from '../hooks/useProveedores';
 import { useCompra, CompraDraftItem } from '../hooks/useCompra';
 import { borradoresQueryKey } from '../hooks/useBorradores';
 import { normalizeSearchTerm, buildBarcodeSearchVariants } from '../hooks/useProductos';
@@ -33,6 +32,7 @@ import { PressableScale } from './PressableScale';
 import { pressScale } from '../theme/motion';
 import { BarcodeScannerModal } from './BarcodeScannerModal';
 import ProductoPickerModal from './ProductoPickerModal';
+import ProveedorPickerModal from './ProveedorPickerModal';
 import RegistroProveedorModal from './RegistroProveedorModal';
 import GuardarBorradorModal from './GuardarBorradorModal';
 import FacturasProveedorModal from './FacturasProveedorModal';
@@ -1257,100 +1257,6 @@ function CompraItemCard({
   );
 }
 
-// ── Modal: selector de proveedor ─────────────────────────────────────────────
-
-interface ProveedorPickerModalProps {
-  visible:   boolean;
-  canCreate: boolean;
-  onClose:   () => void;
-  onSelect:  (proveedor: Proveedor) => void;
-  onCreate:  () => void;
-}
-
-function ProveedorPickerModal({ visible, canCreate, onClose, onSelect, onCreate }: ProveedorPickerModalProps): React.JSX.Element {
-  const { colors } = useTheme();
-  const { data: proveedores, isLoading } = useProveedores();
-  const [search, setSearch] = useState<string>('');
-
-  const filtered = (proveedores ?? []).filter(p => {
-    const term = search.trim().toLowerCase();
-    if (!term) return true;
-    return p.nombre.toLowerCase().includes(term) || (p.rif ?? '').toLowerCase().includes(term);
-  });
-
-  return (
-    <Modal visible={visible} animationType="slide" transparent statusBarTranslucent onRequestClose={onClose}>
-      <KeyboardAvoidingView style={styles.modalOverlay} behavior={Platform.OS === 'android' ? 'height' : undefined}>
-        <View style={[styles.modalContent, { backgroundColor: colors.bg, borderColor: colors.border }]}>
-          <View style={styles.modalHeader}>
-            <Text style={[styles.modalTitle, { color: colors.text }]}>Elegir proveedor</Text>
-            <Pressable onPress={onClose} hitSlop={8}>
-              <Feather name="x" size={22} color={colors.textMuted} />
-            </Pressable>
-          </View>
-
-          <View style={[styles.searchBox, { borderColor: colors.border, backgroundColor: colors.surface }]}>
-            <Feather name="search" size={16} color={colors.textDim} />
-            <TextInput
-              style={[styles.searchInput, { color: colors.text }]}
-              placeholder="Buscar por nombre o RIF…"
-              placeholderTextColor={colors.textDim}
-              value={search}
-              onChangeText={setSearch}
-              autoFocus
-            />
-          </View>
-
-          {canCreate ? (
-            <PressableScale
-              style={[styles.nuevoProveedorBtn, { borderColor: colors.primary, backgroundColor: colors.primaryFaded }]}
-              onPress={onCreate}
-            >
-              <Feather name="plus" size={16} color={colors.primary} />
-              <Text style={[styles.addProductText, { color: colors.primary }]}>Nuevo proveedor</Text>
-            </PressableScale>
-          ) : null}
-
-          {isLoading ? (
-            <ActivityIndicator color={colors.primary} style={{ marginTop: 24 }} />
-          ) : (
-            <FlatList
-              data={filtered}
-              keyExtractor={p => p.codigo}
-              keyboardShouldPersistTaps="handled"
-              renderItem={({ item }) => (
-                <Pressable
-                  style={({ pressed }) => [
-                    styles.pickerRow,
-                    { borderColor: colors.border },
-                    pressed && { backgroundColor: colors.primaryFaded },
-                  ]}
-                  onPress={() => onSelect(item)}
-                >
-                  <Text style={[styles.pickerRowTitle, { color: colors.text }]} numberOfLines={1}>
-                    {item.nombre}
-                  </Text>
-                  {item.rif ? (
-                    <Text style={[styles.pickerRowSub, { color: colors.textMuted }]} numberOfLines={1}>
-                      {item.rif}
-                    </Text>
-                  ) : null}
-                </Pressable>
-              )}
-              ListEmptyComponent={
-                <View style={styles.empty}>
-                  <Feather name="users" size={28} color={colors.textDim} />
-                  <Text style={[styles.emptySub, { color: colors.textDim }]}>Sin proveedores</Text>
-                </View>
-              }
-            />
-          )}
-        </View>
-      </KeyboardAvoidingView>
-    </Modal>
-  );
-}
-
 // ── Modal: producto nuevo ────────────────────────────────────────────────────
 
 interface ProductoNuevoModalProps {
@@ -1913,16 +1819,6 @@ const styles = StyleSheet.create({
     borderStyle:       'dashed',
   },
   addProductText: { fontSize: scaleFont(13), fontFamily: 'JetBrainsMono_700Bold' },
-  nuevoProveedorBtn: {
-    flexDirection:   'row',
-    alignItems:      'center',
-    justifyContent:  'center',
-    gap:             8,
-    paddingVertical: 12,
-    borderRadius:    12,
-    borderWidth:     1,
-    borderStyle:     'dashed',
-  },
 
   empty: {
     alignItems:      'center',
@@ -2263,52 +2159,6 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   modalTitle: { fontSize: scaleFont(17), fontFamily: 'JetBrainsMono_700Bold' },
-
-  searchBox: {
-    flexDirection:     'row',
-    alignItems:        'center',
-    gap:               8,
-    borderRadius:      10,
-    borderWidth:       0.5,
-    paddingHorizontal: 12,
-    paddingVertical:   Platform.OS === 'ios' ? 10 : 4,
-  },
-  searchInput: { flex: 1, fontSize: scaleFont(14), fontFamily: 'JetBrainsMono_400Regular' },
-  scanBtn: {
-    flexDirection:     'row',
-    alignItems:        'center',
-    justifyContent:    'center',
-    paddingHorizontal: 8,
-    paddingVertical:   6,
-    borderRadius:      8,
-    borderWidth:       0.5,
-  },
-
-  pickerRow: {
-    flexDirection:     'row',
-    alignItems:        'center',
-    justifyContent:    'space-between',
-    gap:               10,
-    paddingVertical:   12,
-    paddingHorizontal: 4,
-    borderBottomWidth: 0.5,
-  },
-  pickerRowLeft:  { flex: 1 },
-  pickerRowTitle: { fontSize: scaleFont(14), fontFamily: 'JetBrainsMono_700Bold' },
-  pickerRowSub:   { fontSize: scaleFont(11), fontFamily: 'JetBrainsMono_400Regular', marginTop: 2 },
-  pickerStockBadge: {
-    paddingHorizontal: 8,
-    paddingVertical:   4,
-    borderRadius:      6,
-    borderWidth:       0.5,
-    alignItems:        'center',
-    justifyContent:    'center',
-  },
-  pickerStockText: {
-    fontSize:    scaleFont(11),
-    fontFamily:  'JetBrainsMono_700Bold',
-    fontVariant: ['tabular-nums'],
-  },
 
   formField:     { marginBottom: 14 },
   formLabelRow:  { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },

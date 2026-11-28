@@ -22,7 +22,9 @@ import { PressableScale } from './PressableScale';
 import FacturaRevisionView, { type CabeceraLeida, type EtapaRevision } from './FacturaRevisionView';
 import FacturaDocumentoVisor from './FacturaDocumentoVisor';
 import FacturaCamaraFoto from './FacturaCamaraFoto';
+import ProveedorPickerModal from './ProveedorPickerModal';
 import { FacturaEstadoPill, FacturaPasos, type PasoFactura } from './FacturaPasos';
+import type { Proveedor } from '../hooks/useProveedores';
 import {
   addLinea,
   createDraft,
@@ -132,6 +134,17 @@ interface CabeceraOrigen {
   facturaId: string;
   sha256: string | null;
   cabecera: CabeceraLeida;
+}
+
+interface ProveedorPickerContext {
+  epoch: number;
+  controller: EditorController;
+  ownerId: string;
+  facturaId: string;
+  documentoSha256: string | null;
+  version: number;
+  proveedorCodigo: string;
+  proveedorNombre: string;
 }
 
 type CampoCabecera = 'proveedorNombre' | 'numeroDocumento' | 'fechaDocumento';
@@ -278,14 +291,93 @@ function EditorBody(props: FacturaProveedorEditorProps & { controller: EditorCon
   const [visorToken, setVisorToken] = useState<number | null>(null);
   const visorGeneracion = useRef(0);
   const visorActual = useRef<number | null>(null);
+  const [proveedorPickerContext, setProveedorPickerContext] = useState<ProveedorPickerContext | null>(null);
+  const proveedorGeneracion = useRef(0);
+  const proveedorActual = useRef<ProveedorPickerContext | null>(null);
+  const mountedRef = useRef(true);
+  const liveContextRef = useRef({ controller, ownerId });
+  liveContextRef.current = { controller, ownerId };
   const [cabeceraLeida, setCabeceraLeida] = useState<CabeceraOrigen | null>(null);
   const origen = useRef({ facturaId: draft.facturaId, sha256: draft.documento?.sha256 ?? null });
   origen.current = { facturaId: draft.facturaId, sha256: draft.documento?.sha256 ?? null };
 
   useEffect(() => () => {
+    mountedRef.current = false;
     camaraActual.current = null;
     visorActual.current = null;
+    proveedorActual.current = null;
   }, []);
+
+  const activeProveedorPicker =
+    proveedorPickerContext !== null &&
+    proveedorPickerContext.controller === controller &&
+    proveedorPickerContext.ownerId === ownerId
+      ? proveedorPickerContext
+      : null;
+
+  function abrirProveedorPicker(): void {
+    const live = liveContextRef.current;
+    const currentState = live.controller.getState();
+    if (currentState.closed || getFacturaSessionUid() !== live.ownerId) return;
+    proveedorGeneracion.current += 1;
+    const snapshot: ProveedorPickerContext = {
+      epoch: proveedorGeneracion.current,
+      controller: live.controller,
+      ownerId: live.ownerId,
+      facturaId: currentState.draft.facturaId,
+      documentoSha256: currentState.draft.documento?.sha256 ?? null,
+      version: currentState.draft.version,
+      proveedorCodigo: currentState.draft.proveedorCodigo,
+      proveedorNombre: currentState.draft.proveedorNombre,
+    };
+    proveedorActual.current = snapshot;
+    setProveedorPickerContext(snapshot);
+  }
+
+  function cerrarProveedorPicker(): void {
+    proveedorActual.current = null;
+    setProveedorPickerContext(null);
+  }
+
+  function proveedorSeleccionVigente(captured: ProveedorPickerContext | null): boolean {
+    if (!mountedRef.current || captured === null) return false;
+    const active = proveedorActual.current;
+    if (active === null || active.epoch !== captured.epoch) return false;
+    const live = liveContextRef.current;
+    if (live.ownerId !== captured.ownerId) return false;
+    if (getFacturaSessionUid() !== captured.ownerId) return false;
+    if (live.controller !== captured.controller) return false;
+    const currentState = live.controller.getState();
+    if (currentState.closed) return false;
+    const currentDraft = currentState.draft;
+    return (
+      currentDraft.facturaId === captured.facturaId &&
+      (currentDraft.documento?.sha256 ?? null) === captured.documentoSha256 &&
+      currentDraft.version === captured.version &&
+      currentDraft.proveedorCodigo === captured.proveedorCodigo &&
+      currentDraft.proveedorNombre === captured.proveedorNombre
+    );
+  }
+
+  function seleccionarProveedor(captured: ProveedorPickerContext | null, proveedor: Proveedor): void {
+    if (!proveedorSeleccionVigente(captured)) {
+      if (mountedRef.current && captured !== null && proveedorActual.current?.epoch === captured.epoch) {
+        cerrarProveedorPicker();
+      }
+      return;
+    }
+    const codigo = proveedor.codigo.trim();
+    const nombre = proveedor.nombre.trim();
+    if (codigo === '' || nombre === '') return;
+    const currentDraft = liveContextRef.current.controller.getState().draft;
+    cerrarProveedorPicker();
+    if (currentDraft.proveedorCodigo === codigo && currentDraft.proveedorNombre === nombre) return;
+    edit(current => ({
+      ...current,
+      proveedorCodigo: codigo,
+      proveedorNombre: nombre,
+    }));
+  }
 
   function visorVigente(): boolean {
     return visorToken !== null && visorActual.current === visorToken && getFacturaSessionUid() === ownerId;
@@ -344,6 +436,15 @@ function EditorBody(props: FacturaProveedorEditorProps & { controller: EditorCon
 
   function setField(field: keyof FacturaDraft, value: string): void {
     edit(current => ({ ...current, [field]: value }));
+  }
+
+  /** Manual supplier edits clear any linked database code atomically so name and code never diverge. */
+  function setProveedorNombre(value: string): void {
+    edit(current => ({
+      ...current,
+      proveedorNombre: value,
+      proveedorCodigo: value === current.proveedorNombre ? current.proveedorCodigo : '',
+    }));
   }
 
   function setLineaField(lineaId: string, field: keyof FacturaLineaDraft, value: string): void {
@@ -568,6 +669,7 @@ function EditorBody(props: FacturaProveedorEditorProps & { controller: EditorCon
         const read = valorLeido(vigente, leido);
         if (read !== '' && current[campo].trim() === '') {
           next[campo] = read;
+          if (campo === 'proveedorNombre') next.proveedorCodigo = '';
           changed = true;
         }
       }
@@ -620,6 +722,9 @@ function EditorBody(props: FacturaProveedorEditorProps & { controller: EditorCon
     };
   }
 
+  const proveedorCodigoTrim = draft.proveedorCodigo.trim();
+  const hasSelectedSupplier = proveedorCodigoTrim !== '';
+  const proveedorLeido = notaLeida(valorLeido(leida, 'proveedorNombre'), draft.proveedorNombre);
   const hayAvisos = revisionDirty || !guardada || banner !== null || showInterrupted || deviceStatus !== null;
 
   return (
@@ -768,7 +873,51 @@ function EditorBody(props: FacturaProveedorEditorProps & { controller: EditorCon
           </View>
 
           <Text style={[styles.section, { color: colors.primary }]}>DATOS DE LA FACTURA</Text>
-          <Field label="Proveedor" testID="factura-field-proveedorNombre" value={draft.proveedorNombre} error={errors.proveedorNombre} leido={notaLeida(valorLeido(leida, 'proveedorNombre'), draft.proveedorNombre)} onChangeText={t => setField('proveedorNombre', t)} />
+          <View style={styles.field}>
+            <View style={styles.supplierHeaderRow}>
+              <View style={styles.supplierMeta}>
+                <Text style={[styles.label, { color: colors.textMuted }]}>Proveedor</Text>
+                {hasSelectedSupplier ? (
+                  <Text testID="factura-proveedor-codigo" style={[styles.supplierCode, { color: colors.primary }]} numberOfLines={1}>
+                    {`Registrado · ${proveedorCodigoTrim}`}
+                  </Text>
+                ) : null}
+              </View>
+              <PressableScale
+                onPress={abrirProveedorPicker}
+                disabled={state.closed}
+                dimmed={state.closed}
+                style={[styles.secondaryBtn, { borderColor: colors.primary, backgroundColor: colors.primaryFaded }]}
+                accessibilityRole="button"
+                accessibilityLabel={hasSelectedSupplier ? 'Cambiar proveedor existente' : 'Elegir proveedor existente'}
+                testID="factura-elegir-proveedor"
+              >
+                <Feather name="users" size={14} color={colors.primary} />
+                <Text style={[styles.secondaryText, { color: colors.primary }]}>
+                  {hasSelectedSupplier ? 'Cambiar' : 'Elegir proveedor'}
+                </Text>
+              </PressableScale>
+            </View>
+            <TextInput
+              style={[
+                styles.input,
+                { color: colors.text, borderColor: errors.proveedorNombre ? colors.danger : colors.border, backgroundColor: colors.surface },
+              ]}
+              value={draft.proveedorNombre}
+              testID="factura-field-proveedorNombre"
+              accessibilityLabel="Proveedor"
+              onChangeText={setProveedorNombre}
+              placeholder="Escribe o elige un proveedor"
+              placeholderTextColor={colors.textMuted}
+              autoCorrect={false}
+            />
+            {errors.proveedorNombre ? <Text style={[styles.error, { color: colors.danger }]}>{errors.proveedorNombre}</Text> : null}
+            {proveedorLeido ? (
+              <Text testID="factura-leido-proveedorNombre" style={[styles.leido, { color: colors.primary }]}>
+                {proveedorLeido}
+              </Text>
+            ) : null}
+          </View>
           <View style={isDesktop ? styles.fieldRow : styles.fieldStack}>
             <View style={isDesktop ? styles.flex : undefined}>
               <Field label="Número de factura" testID="factura-field-numeroDocumento" value={draft.numeroDocumento} error={errors.numeroDocumento} leido={notaLeida(valorLeido(leida, 'numeroDocumento'), draft.numeroDocumento)} onChangeText={t => setField('numeroDocumento', t)} />
@@ -909,6 +1058,13 @@ function EditorBody(props: FacturaProveedorEditorProps & { controller: EditorCon
         onUrlLista={setPreviewUrl}
       />
 
+      <ProveedorPickerModal
+        visible={activeProveedorPicker !== null}
+        onClose={cerrarProveedorPicker}
+        onSelect={proveedor => seleccionarProveedor(activeProveedorPicker, proveedor)}
+        testID="factura-proveedor-picker"
+      />
+
       {revisionOpen && guardada ? (
         <View style={[styles.flex, paso === 'factura' && styles.oculto]}>
           <FacturaRevisionView
@@ -949,6 +1105,9 @@ const styles = StyleSheet.create({
   fieldRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
   fieldStack: { gap: 12 },
   field: { gap: 4 },
+  supplierHeaderRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' },
+  supplierMeta: { flex: 1, minWidth: 120, gap: 2 },
+  supplierCode: { fontSize: scaleFont(11), fontFamily: 'JetBrainsMono_500Medium' },
   label: { fontSize: scaleFont(11), fontFamily: 'JetBrainsMono_500Medium' },
   input: { minHeight: 44, fontSize: scaleFont(14), fontFamily: 'JetBrainsMono_400Regular', borderWidth: 0.5, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 },
   inputMultiline: { minHeight: 64, textAlignVertical: 'top' },

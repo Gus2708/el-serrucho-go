@@ -1393,3 +1393,321 @@ describe('título y estado por origen', () => {
     expect(screen.getByTestId('factura-estado-pill')).toHaveTextContent('Borrador');
   });
 });
+
+describe('selección de proveedor existente (S2/S3)', () => {
+  const PROV_DB = [
+    { codigo: 'PROV-42', nombre: 'FERRETERÍA CENTRAL C.A.', rif: 'J-30123456-7', telefono: '0212-5550199' },
+    { codigo: 'PROV-99', nombre: 'TORNILLOS DEL ESTE', rif: 'J-40987654-0', telefono: null },
+  ];
+
+  let proveedoresAnswer: { data: typeof PROV_DB | null; error: { message: string } | null };
+  let originalFromImpl: ((...args: unknown[]) => unknown) | undefined;
+
+  function capturePressHandler(node: { props?: Record<string, unknown>; parent?: unknown }): () => void {
+    let cursor: { props?: Record<string, unknown>; parent?: unknown } | null = node;
+    while (cursor) {
+      if (typeof cursor.props?.onPress === 'function') {
+        return cursor.props.onPress as () => void;
+      }
+      cursor = (cursor.parent as { props?: Record<string, unknown>; parent?: unknown } | null) ?? null;
+    }
+    throw new Error('Could not capture onPress handler from supplier row');
+  }
+
+  function stubProveedoresTable(): void {
+    proveedoresAnswer = { data: PROV_DB, error: null };
+    const fromMock = backend.client.from as jest.Mock;
+    originalFromImpl = fromMock.getMockImplementation();
+    fromMock.mockImplementation((table?: string) => {
+      if (table === 'proveedores') {
+        const chain: Record<string, unknown> = {};
+        const resolve = () => Promise.resolve(proveedoresAnswer);
+        for (const method of ['select', 'eq', 'order']) chain[method] = () => chain;
+        chain.then = (onFulfilled: (v: unknown) => unknown, onRejected?: (r: unknown) => unknown) =>
+          resolve().then(onFulfilled, onRejected);
+        return chain;
+      }
+      return originalFromImpl ? originalFromImpl(table) : undefined;
+    });
+  }
+
+  beforeEach(() => {
+    stubProveedoresTable();
+  });
+
+  afterEach(() => {
+    if (originalFromImpl) (backend.client.from as jest.Mock).mockImplementation(originalFromImpl);
+  });
+
+  it('does not query proveedores on mount; opening, searching, and cancelling does not dirty or write the invoice', async () => {
+    await openEditor();
+    expect(backend.client.from).not.toHaveBeenCalledWith('proveedores');
+    expect(screen.queryByTestId('factura-proveedor-picker')).toBeNull();
+
+    await press(screen.getByTestId('factura-elegir-proveedor'));
+    await screen.findByTestId('factura-proveedor-picker-fila-PROV-42');
+    expect(screen.queryByTestId('factura-proveedor-picker-nuevo')).toBeNull();
+    expect(screen.queryByText('Nuevo proveedor')).toBeNull();
+
+    fireEvent.changeText(screen.getByTestId('factura-proveedor-picker-buscar'), '40987654');
+    expect(screen.getByTestId('factura-proveedor-picker-fila-PROV-99')).toBeTruthy();
+    expect(screen.queryByTestId('factura-proveedor-picker-fila-PROV-42')).toBeNull();
+
+    await press(screen.getByTestId('factura-proveedor-picker-cerrar'));
+    await settle();
+
+    expect(screen.queryByTestId('factura-proveedor-picker')).toBeNull();
+    expect(value('Proveedor')).toBe('');
+    expect(screen.getByTestId('factura-estado-pill')).toHaveTextContent('Borrador');
+    expect(storedRecords()).toEqual([]);
+    expect(backend.rpc).not.toHaveBeenCalled();
+  });
+
+  it('applies codigo+nombre in one local dirty edit, saves exact pair through real controller, and preserves on reopen', async () => {
+    const { facturaId, unmount } = await openEditor();
+    scriptRpc(committed(facturaId, 1));
+
+    await press(screen.getByTestId('factura-elegir-proveedor'));
+    await screen.findByTestId('factura-proveedor-picker-fila-PROV-42');
+    await press(screen.getByTestId('factura-proveedor-picker-fila-PROV-42'));
+    await settle();
+
+    expect(screen.queryByTestId('factura-proveedor-picker')).toBeNull();
+    expect(value('Proveedor')).toBe('FERRETERÍA CENTRAL C.A.');
+    expect(screen.getByTestId('factura-proveedor-codigo')).toHaveTextContent('Registrado · PROV-42');
+    expect(screen.getByTestId('factura-elegir-proveedor')).toHaveTextContent('Cambiar');
+    expect(screen.getByTestId('factura-estado-pill')).toHaveTextContent('Sin guardar');
+    expect(backend.rpc).not.toHaveBeenCalled();
+    expect(storedRecords()).toHaveLength(1);
+    expect((storedRecords()[0] as { draft: { proveedorCodigo: string; proveedorNombre: string } }).draft).toMatchObject({
+      proveedorCodigo: 'PROV-42',
+      proveedorNombre: 'FERRETERÍA CENTRAL C.A.',
+    });
+
+    await pressText('Guardar factura');
+    await settle();
+
+    expect(backend.rpc).toHaveBeenCalledTimes(1);
+    expect(rpcArgs().p_cabecera).toMatchObject({
+      proveedor_codigo: 'PROV-42',
+      proveedor_nombre: 'FERRETERÍA CENTRAL C.A.',
+    });
+    expect(screen.getByText(SAVED_ON_SERVER)).toBeTruthy();
+
+    unmount();
+    await settle();
+    const reopened = renderWithProviders(
+      <FacturaProveedorEditor
+        facturaId={facturaId}
+        record={record(facturaId, false, {
+          version: 1,
+          proveedor_codigo: 'PROV-42',
+          proveedor_nombre: 'FERRETERÍA CENTRAL C.A.',
+          numero_documento: null,
+        })}
+        ownerId={OWNER_A}
+        onClose={jest.fn()}
+        onReload={jest.fn()}
+      />,
+    );
+    await screen.findByLabelText('Proveedor');
+    expect(value('Proveedor')).toBe('FERRETERÍA CENTRAL C.A.');
+    expect(screen.getByTestId('factura-proveedor-codigo')).toHaveTextContent('Registrado · PROV-42');
+    expect(screen.getByTestId('factura-estado-pill')).toHaveTextContent('Guardada');
+    reopened.unmount();
+  });
+
+  it('clears proveedorCodigo atomically if the user edits the supplier name after DB selection', async () => {
+    const { facturaId } = await openEditor();
+    scriptRpc(committed(facturaId, 1));
+
+    await press(screen.getByTestId('factura-elegir-proveedor'));
+    await screen.findByTestId('factura-proveedor-picker-fila-PROV-42');
+    await press(screen.getByTestId('factura-proveedor-picker-fila-PROV-42'));
+    await settle();
+
+    expect(screen.getByTestId('factura-proveedor-codigo')).toBeTruthy();
+    type('Proveedor', 'PROVEEDOR LIBRE EDITADO');
+    await settle();
+
+    expect(screen.queryByTestId('factura-proveedor-codigo')).toBeNull();
+    expect((storedRecords()[0] as { draft: { proveedorCodigo: string; proveedorNombre: string } }).draft).toMatchObject({
+      proveedorCodigo: '',
+      proveedorNombre: 'PROVEEDOR LIBRE EDITADO',
+    });
+
+    await pressText('Guardar factura');
+    await settle();
+    expect(rpcArgs().p_cabecera).toMatchObject({
+      proveedor_codigo: null,
+      proveedor_nombre: 'PROVEEDOR LIBRE EDITADO',
+    });
+  });
+
+  it('preserves OCR provenance and empty-only adoption without overwriting DB selection or deriving a code from OCR', async () => {
+    const { facturaId } = await openCabecera(
+      { proveedor_codigo: 'PROV-42', proveedor_nombre: 'FERRETERÍA CENTRAL C.A.', fecha_documento: null },
+      { proveedorNombre: 'OTRO NOMBRE OCR', numeroDocumento: '48615', fechaEmision: '2026-11-20' },
+    );
+    scriptRpc(committed(facturaId, 3));
+
+    expect(screen.getByTestId('factura-leido-proveedorNombre')).toHaveTextContent(
+      'Leído de la foto: OTRO NOMBRE OCR · Escrito: FERRETERÍA CENTRAL C.A.',
+    );
+
+    await press(screen.getByTestId('factura-completar-leido'));
+    await pressAlertButton(alert, 'Completar');
+    await settle();
+
+    expect(value('Fecha')).toBe('2026-11-20');
+    expect(value('Proveedor')).toBe('FERRETERÍA CENTRAL C.A.');
+    expect(screen.getByTestId('factura-proveedor-codigo')).toHaveTextContent('Registrado · PROV-42');
+    await pressText('Guardar y continuar');
+    await settle();
+    expect(rpcArgs().p_cabecera).toMatchObject({
+      proveedor_codigo: 'PROV-42',
+      proveedor_nombre: 'FERRETERÍA CENTRAL C.A.',
+    });
+  });
+
+  it('never derives proveedor_codigo when OCR fills an empty supplier field', async () => {
+    const { facturaId } = await openCabecera(
+      { proveedor_codigo: null, proveedor_nombre: null, fecha_documento: '2026-11-20' },
+      { proveedorNombre: 'FERRETERÍA CENTRAL C.A.', numeroDocumento: 'A-1', fechaEmision: '2026-11-20' },
+    );
+    scriptRpc(committed(facturaId, 3));
+
+    await press(screen.getByTestId('factura-completar-leido'));
+    await pressAlertButton(alert, 'Completar');
+    await settle();
+
+    expect(value('Proveedor')).toBe('FERRETERÍA CENTRAL C.A.');
+    expect(screen.queryByTestId('factura-proveedor-codigo')).toBeNull();
+
+    await pressText('Guardar y continuar');
+    await settle();
+    expect(rpcArgs().p_cabecera).toMatchObject({
+      proveedor_codigo: null,
+      proveedor_nombre: 'FERRETERÍA CENTRAL C.A.',
+    });
+  });
+
+  it('rejects a stale supplier callback after picker close or reopen epoch change without dirtying or writing', async () => {
+    await openEditor();
+    await press(screen.getByTestId('factura-elegir-proveedor'));
+    const row = await screen.findByTestId('factura-proveedor-picker-fila-PROV-42');
+    const staleSelect = capturePressHandler(row);
+
+    await press(screen.getByTestId('factura-proveedor-picker-cerrar'));
+    await act(async () => { staleSelect(); });
+    await settle();
+
+    expect(value('Proveedor')).toBe('');
+    expect(screen.getByTestId('factura-estado-pill')).toHaveTextContent('Borrador');
+    expect(storedRecords()).toEqual([]);
+
+    await press(screen.getByTestId('factura-elegir-proveedor'));
+    await screen.findByTestId('factura-proveedor-picker-fila-PROV-99');
+    await act(async () => { staleSelect(); });
+    await settle();
+
+    expect(value('Proveedor')).toBe('');
+    expect(screen.getByTestId('factura-proveedor-picker')).toBeTruthy();
+    expect(storedRecords()).toEqual([]);
+  });
+
+  it('rejects a late supplier callback after owner session changes', async () => {
+    await openEditor();
+    await press(screen.getByTestId('factura-elegir-proveedor'));
+    const row = await screen.findByTestId('factura-proveedor-picker-fila-PROV-42');
+    const lateSelect = capturePressHandler(row);
+
+    await act(async () => publishFacturaSession({ user: { id: OWNER_B } }));
+    await act(async () => { lateSelect(); });
+    await settle();
+
+    expect(value('Proveedor')).toBe('');
+    expect(screen.getByTestId('factura-estado-pill')).toHaveTextContent('Borrador');
+    expect(storedRecords()).toEqual([]);
+    expect(backend.rpc).not.toHaveBeenCalled();
+  });
+
+  it('rejects a late supplier callback when invoice version or document SHA changed while open', async () => {
+    const reply = deferred<RpcAnswer>();
+    const { facturaId } = await openEditor();
+    scriptRpc(reply.promise);
+    type('Número de factura', 'A-50');
+    await settle();
+
+    await pressText('Guardar factura');
+    await waitFor(() => expect(backend.rpc).toHaveBeenCalledTimes(1));
+
+    await press(screen.getByTestId('factura-elegir-proveedor'));
+    const row = await screen.findByTestId('factura-proveedor-picker-fila-PROV-42');
+    const lateSelect = capturePressHandler(row);
+
+    await act(async () => { reply.resolve(committed(facturaId, 1)); });
+    await settle();
+    expect(screen.getByTestId('factura-estado-pill')).toHaveTextContent('Guardada');
+
+    await act(async () => { lateSelect(); });
+    await settle();
+
+    expect(value('Proveedor')).toBe('');
+    expect(screen.getByTestId('factura-estado-pill')).toHaveTextContent('Guardada');
+  });
+
+  it('rejects a late supplier callback when document SHA changed or editor unmounted', async () => {
+    const opened = await openSaved();
+    await press(screen.getByTestId('factura-elegir-proveedor'));
+    const row = await screen.findByTestId('factura-proveedor-picker-fila-PROV-42');
+    const lateSelect = capturePressHandler(row);
+
+    await press(screen.getByTestId('factura-quitar-documento'));
+    await settle();
+    await act(async () => { lateSelect(); });
+    await settle();
+
+    expect(value('Proveedor')).toBe('Proveedor Uno');
+
+    await press(screen.getByTestId('factura-elegir-proveedor'));
+    const row2 = await screen.findByTestId('factura-proveedor-picker-fila-PROV-99');
+    const unmountSelect = capturePressHandler(row2);
+    opened.unmount();
+    await settle();
+
+    expect(() => {
+      unmountSelect();
+    }).not.toThrow();
+    expect((storedRecords()[0] as { draft: { proveedorCodigo: string; proveedorNombre: string } }).draft).toMatchObject({
+      proveedorCodigo: '',
+      proveedorNombre: 'Proveedor Uno',
+    });
+  });
+
+  it('rejects a late supplier callback when the editor switches to a different invoice controller', async () => {
+    const firstId = nextFactura();
+    const secondId = nextFactura();
+    const view = await openEditor(firstId);
+    await press(screen.getByTestId('factura-elegir-proveedor'));
+    const row = await screen.findByTestId('factura-proveedor-picker-fila-PROV-42');
+    const staleSelect = capturePressHandler(row);
+
+    view.rerenderUi(
+      <FacturaProveedorEditor
+        facturaId={secondId}
+        record={null}
+        ownerId={OWNER_A}
+        onClose={jest.fn()}
+        onReload={jest.fn()}
+      />,
+    );
+    await settle();
+
+    await act(async () => { staleSelect(); });
+    await settle();
+
+    expect(value('Proveedor')).toBe('');
+    expect(storedRecords()).toEqual([]);
+  });
+});
