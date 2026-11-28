@@ -696,6 +696,10 @@ function matchLine(line: ExtraidaLinea, index: number, ctx: MatchContext): LineM
   const feedback = ctx.feedback.get(index);
   const remembered = feedback?.decision === 'confirmado' ? feedback.codigoInterno : null;
 
+  // A code cited in a description is the weakest evidence: it only speaks when no code field or alias carries it.
+  const strongerEvidence = aliases.ids.size > 0 || aliases.conflict !== null ||
+    (code !== null && ctx.catalog.some((p) => !p.placeholder && p.codes.some(([, key]) => key === code)));
+
   for (const prepared of ctx.catalog) {
     const { product } = prepared;
     const sources: EvidenceSource[] = [];
@@ -703,8 +707,7 @@ function matchLine(line: ExtraidaLinea, index: number, ctx: MatchContext): LineM
     prepared.codes.forEach(([source, key]) => {
       if (code !== null && key === code) sources.push(source);
     });
-    // A matching catalog code field already says it; the description label only adds what the fields miss.
-    if (!sources.some((source) => source !== 'alias') && prepared.descriptionCodes.has(codeKey)) {
+    if (!strongerEvidence && prepared.descriptionCodes.has(codeKey)) {
       sources.push('descripcion_codigo');
     }
     const score = text === '' ? null : similarity(lineTrigrams, prepared.trigrams);

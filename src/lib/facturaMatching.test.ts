@@ -1316,3 +1316,38 @@ describe('matchInvoiceLines: supplier code written inside the catalog descriptio
     expect(match.conflicts).toContainEqual({ code: 'ambiguous_code', codigosInternos: ['D1', 'D5'] });
   });
 });
+
+describe('matchInvoiceLines: a description code is weaker than a code field or a saved alias', () => {
+  const CODE = 'A367-SD-10DR';
+  const CITING = prod('X', 'Desague de piso 4 antiolor A367-SD-10DR');
+  const printed = [line(1, { codigoProveedor: CODE, descripcion: 'Desague de piso 4 antiolor', unidad: 'UND' })];
+  const stronger: [string, Producto, Partial<MatchInvoiceLinesInput>][] = [
+    ['codigo_interno', prod(CODE, 'Desague de piso 4 antiolor'), {}],
+    ['referencia', prod('Y', 'Desague de piso 4 antiolor', { referencia: CODE }), {}],
+    ['codigo_barras', prod('Y', 'Desague de piso 4 antiolor', { codigo_barras: CODE }), {}],
+    ['alias', prod('Y', 'Desague de piso 4 antiolor'), { aliases: [alias({ keyValue: CODE, codigoInterno: 'Y' })] }],
+  ];
+
+  it.each(stronger)('keeps the %s match first, with no conflict from the citing product', (_source, strong, extra) => {
+    const match = run(printed, [CITING, strong], extra)[0];
+    expect(match.candidates[0].codigoInterno).toBe(strong.codigo_interno);
+    expect(match.conflicts).toEqual([]);
+    expect(match.status).toBe('suggested');
+    expect(match.candidates.flatMap((c) => c.evidence.map((e) => e.source))).not.toContain('descripcion_codigo');
+  });
+
+  it.each(stronger)('keeps the %s match first when the citing description is more similar', (_source, strong, extra) => {
+    const match = run(printed, [CITING, { ...strong, descripcion: 'Desague de piso' }], extra)[0];
+    const [first, second] = match.candidates;
+    expect(first.codigoInterno).toBe(strong.codigo_interno);
+    expect(second.similarity).toBeGreaterThan(first.similarity as number);
+    expect(match.conflicts.map((c) => c.code)).not.toContain('ambiguous_code');
+    expect(match.conflicts.map((c) => c.code)).not.toContain('alias_vs_code');
+  });
+
+  it('still suggests the citing product when nothing stronger carries the code', () => {
+    const match = run(printed, [CITING])[0];
+    expect(match.status).toBe('suggested');
+    expect(match.candidates[0].evidence.map((e) => e.source)).toContain('descripcion_codigo');
+  });
+});
