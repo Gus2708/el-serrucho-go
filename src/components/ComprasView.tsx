@@ -45,6 +45,7 @@ import {
   resolverDescuentosEfectivos,
 } from '../lib/compraDescuentos';
 import { isDemoActive } from '../demo/useDemoStore';
+import { demoProductoPorCodigo } from '../demo/demoData';
 
 // Ficha de Inventario de HybridLite trunca la descripción a los 60 caracteres
 // (confirmado en compras.log 2026-07-17: "PUERTA MULTILOCK...QUINTE" != "...QUINTERO",
@@ -1304,12 +1305,14 @@ function ProductoNuevoModal({
 
     const timer = setTimeout(async () => {
       try {
-        const { data, error } = await supabase
-          .from('productos')
-          .select('codigo_interno, descripcion')
-          .or(buildBarcodeSearchVariants(trimmed).flatMap(v => [`codigo_interno.ilike.${v}`, `codigo_barras.ilike.${v}`]).join(','))
-          .limit(1)
-          .maybeSingle();
+        const { data, error } = isDemoActive()
+          ? { data: demoProductoPorCodigo(trimmed), error: null }
+          : await supabase
+            .from('productos')
+            .select('codigo_interno, descripcion')
+            .or(buildBarcodeSearchVariants(trimmed).flatMap(v => [`codigo_interno.ilike.${v}`, `codigo_barras.ilike.${v}`]).join(','))
+            .limit(1)
+            .maybeSingle();
 
         if (isMounted) {
           if (!error && data) {
@@ -1393,12 +1396,14 @@ function ProductoNuevoModal({
     }
 
     // Verificación final sincrónica con la base de datos por seguridad
-    const { data: existingCheck } = await supabase
-      .from('productos')
-      .select('codigo_interno, descripcion')
-      .or(buildBarcodeSearchVariants(codigoTrim).flatMap(v => [`codigo_interno.ilike.${v}`, `codigo_barras.ilike.${v}`]).join(','))
-      .limit(1)
-      .maybeSingle();
+    const { data: existingCheck } = isDemoActive()
+      ? { data: demoProductoPorCodigo(codigoTrim) }
+      : await supabase
+        .from('productos')
+        .select('codigo_interno, descripcion')
+        .or(buildBarcodeSearchVariants(codigoTrim).flatMap(v => [`codigo_interno.ilike.${v}`, `codigo_barras.ilike.${v}`]).join(','))
+        .limit(1)
+        .maybeSingle();
 
     if (existingCheck) {
       setExistingProductInDb(existingCheck);

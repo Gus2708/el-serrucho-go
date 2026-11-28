@@ -1,5 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
+import { isDemoActive } from '../demo/useDemoStore';
+import { demoProveedorElegible } from '../demo/demoData';
 
 export type ProveedorElegible = {
   elegible:     boolean;
@@ -23,6 +25,7 @@ export function useProveedorElegible(codigoInterno: string, enabled: boolean) {
     enabled,
     staleTime: 10 * 60_000,
     queryFn: async (): Promise<ProveedorElegible> => {
+      if (isDemoActive()) return demoProveedorElegible(codigoInterno);
       const { data, error } = await supabase.rpc('proveedor_elegible', { p_codigo: codigoInterno });
       if (error || !data) {
         return { elegible: true, motivo: 'rotacion', facturas: 0, ultima_venta: null };

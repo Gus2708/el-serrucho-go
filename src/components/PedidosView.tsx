@@ -22,6 +22,8 @@ import { useTheme } from '../theme/ThemeContext';
 import { useDeviceSize } from '../hooks/useDeviceSize';
 import { notify, confirm } from '../lib/notify';
 import { supabase, Producto } from '../lib/supabase';
+import { isDemoActive } from '../demo/useDemoStore';
+import { demoProductosPorCodigo, searchDemoClientes } from '../demo/demoData';
 import { usePedido, precioManual, PedidoDraftItem } from '../hooks/usePedido';
 import { borradoresQueryKey } from '../hooks/useBorradores';
 import { useProductos, normalizeSearchTerm } from '../hooks/useProductos';
@@ -99,10 +101,12 @@ export default function PedidosView({ router, onEmitted, onSavedDraft }: Pedidos
     queryKey: ['productos-prices-pedidos', missingCodigos],
     queryFn: async () => {
       if (missingCodigos.length === 0) return [];
-      const { data } = await supabase
-        .from('productos')
-        .select('codigo_interno, precio_venta, costo')
-        .in('codigo_interno', missingCodigos);
+      const { data } = isDemoActive()
+        ? { data: demoProductosPorCodigo(missingCodigos) }
+        : await supabase
+          .from('productos')
+          .select('codigo_interno, precio_venta, costo')
+          .in('codigo_interno', missingCodigos);
       if (data) {
         const actuales = usePedido.getState().items;
         data.forEach(p => {
@@ -828,6 +832,8 @@ function ClientePickerModal({ visible, onClose, onSelect, onCreate }: ClientePic
   const { data: clientes = [], isLoading } = useQuery<ClienteRow[]>({
     queryKey:  ['clientes-picker', search.trim()],
     queryFn:   async () => {
+      if (isDemoActive()) return searchDemoClientes(search);
+
       let q = supabase
         .from('clientes')
         .select('codigo_cliente, nombre, rif')

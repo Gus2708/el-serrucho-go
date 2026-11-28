@@ -8,8 +8,8 @@ import { isDemoActive } from '../demo/useDemoStore';
  * Hook global que centraliza todas las suscripciones de Realtime.
  *
  * Tres correcciones importantes vs. la versión anterior:
- *  1. Se setea el token del empleado (`setAuth`) ANTES de suscribir, para no suscribir
- *     como `anon` por una carrera (getSession es asíncrono).
+ *  1. Solo se suscribe con sesión de empleado, seteando su token (`setAuth`) ANTES:
+ *     nunca se suscribe como `anon`. Al cerrar sesión se retiran los canales.
  *  2. Las tablas de NOTIFICACIONES (atenciones + solicitudes del bot) van en su PROPIO
  *     canal. Cuando hay muchas suscripciones `postgres_changes` con RLS en un solo canal,
  *     Realtime puede "perder" la última (era el caso de `solicitudes_ayuda`): por eso no
@@ -26,7 +26,6 @@ export function useRealtimeSync() {
     let dataChannel: ReturnType<typeof supabase.channel> | null = null;
     let notifChannel: ReturnType<typeof supabase.channel> | null = null;
     let seguridadChannel: ReturnType<typeof supabase.channel> | null = null;
-    let cancelled = false;
 
     // ── Invalidación con debounce ──
     // El widget sube ventas/productos en lotes: cada fila insertada dispara un
@@ -47,8 +46,6 @@ export function useRealtimeSync() {
     };
 
     function subscribeChannels() {
-      if (cancelled) return;
-
       // ── Canal 1: DATOS (solo invalida queries de la UI) ──────────────────────
       dataChannel = supabase
         .channel('global-db-changes')
@@ -159,25 +156,26 @@ export function useRealtimeSync() {
         .subscribe();
     }
 
-    // Setear el token del empleado ANTES de suscribir (evita suscribir como anon por la carrera).
-    supabase.auth.getSession()
-      .then(({ data: { session } }) => {
-        if (session?.access_token) supabase.realtime.setAuth(session.access_token);
-      })
-      .catch(() => { /* sin sesión: se suscribe igual */ })
-      .finally(() => subscribeChannels());
-
-    // Si el empleado inicia/cierra sesión, actualizar el token del Realtime.
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (session?.access_token) supabase.realtime.setAuth(session.access_token);
-    });
-
-    return () => {
-      cancelled = true;
-      if (flushTimer) clearTimeout(flushTimer);
+    function removeChannels() {
       if (dataChannel) supabase.removeChannel(dataChannel);
       if (notifChannel) supabase.removeChannel(notifChannel);
       if (seguridadChannel) supabase.removeChannel(seguridadChannel);
+      dataChannel = notifChannel = seguridadChannel = null;
+    }
+
+    // Emite INITIAL_SESSION al registrarse, y luego cada login, refresh y logout.
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!session?.access_token) {
+        removeChannels();
+        return;
+      }
+      supabase.realtime.setAuth(session.access_token);
+      if (!dataChannel) subscribeChannels();
+    });
+
+    return () => {
+      if (flushTimer) clearTimeout(flushTimer);
+      removeChannels();
       subscription.unsubscribe();
     };
   }, [queryClient]);

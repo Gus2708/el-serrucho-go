@@ -17,6 +17,9 @@ import type { Tasa } from '../hooks/useTazas';
 import type { OrdenCambioItem } from '../hooks/useOrdenCambioDetalle';
 import type { Proveedor } from '../hooks/useProveedores';
 import type { VelocidadCounts } from '../components/DonutChart';
+import type { Cliente } from '../hooks/usePresupuestoStore';
+import type { ProfitMonthlyRow } from '../hooks/useProfitSummary';
+import type { ProveedorElegible } from '../hooks/useProveedorElegible';
 import { DEMO_PROFILE, DEMO_USER_ID } from './useDemoStore';
 
 // ── Tasa de Cambio ─────────────────────────────────────────────────────────────
@@ -1004,3 +1007,45 @@ export const demoPagosZelle: PagoZelle[] = [
     conciliado_por: null,
   },
 ];
+
+// ── Clientes y consultas puntuales (el modo demo no tiene JWT) ────────────────
+export const demoClientes: Cliente[] = [
+  { codigo_cliente: 'cli-01', nombre: 'CONSTRUCTORA DEL VALLE C.A.', rif: 'J-30491823-1', telefono: null, direccion: null },
+  { codigo_cliente: 'cli-02', nombre: 'INGENIERIA HIDRAULICA SUR',   rif: 'J-40112233-5', telefono: null, direccion: null },
+];
+
+export function searchDemoClientes(term: string): Cliente[] {
+  const needle = term.trim().toLowerCase();
+  return demoClientes.filter(c =>
+    [c.nombre, c.rif, c.codigo_cliente].some(v => v?.toLowerCase().includes(needle)),
+  );
+}
+
+export function demoProductosPorCodigo(codigos: string[]): Producto[] {
+  return demoProductos.filter(p => codigos.includes(p.codigo_interno));
+}
+
+/** Same match as the live check: internal code or barcode, ignoring case. */
+export function demoProductoPorCodigo(codigo: string): Producto | null {
+  const needle = codigo.toUpperCase();
+  return demoProductos.find(p =>
+    p.codigo_interno.toUpperCase() === needle || p.codigo_barras?.toUpperCase() === needle,
+  ) ?? null;
+}
+
+export function getDemoMonthly(): ProfitMonthlyRow[] {
+  const { ventas_mes, ingreso_mes, ganancia_mes } = demoProfitSummary;
+  return [{
+    mes:           getLocalDateStr().slice(0, 7),
+    num_ventas:    ventas_mes,
+    ingreso_bruto: ingreso_mes,
+    costo_total:   ingreso_mes - ganancia_mes,
+    ganancia:      ganancia_mes,
+  }];
+}
+
+export function demoProveedorElegible(codigo: string): ProveedorElegible {
+  const existencia = demoProductoPorCodigo(codigo)?.existencia ?? 0;
+  const elegible = existencia <= 0;
+  return { elegible, motivo: elegible ? 'rotacion' : 'con_stock', facturas: 0, ultima_venta: null, existencia };
+}

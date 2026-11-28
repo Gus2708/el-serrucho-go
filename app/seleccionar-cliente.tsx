@@ -8,12 +8,16 @@ import { useTheme } from '../src/theme/ThemeContext';
 import { usePresupuestoStore, Cliente } from '../src/hooks/usePresupuestoStore';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '../src/lib/supabase';
+import { isDemoActive } from '../src/demo/useDemoStore';
+import { searchDemoClientes } from '../src/demo/demoData';
 import RegistroClienteModal from '../src/components/RegistroClienteModal';
 
 function useClientesSearch(search: string) {
   return useQuery({
     queryKey: ['clientes', search],
     queryFn: async () => {
+      if (isDemoActive()) return searchDemoClientes(search);
+
       let query = supabase
         .from('clientes')
         .select('*')

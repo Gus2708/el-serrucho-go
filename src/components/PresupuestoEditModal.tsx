@@ -20,6 +20,8 @@ import { usePresupuestoWithDetails } from '../hooks/usePresupuestosHistory';
 import { useActualizarPresupuesto } from '../hooks/useActualizarPresupuesto';
 import { useProductos, isPlaceholder, normalizeSearchTerm } from '../hooks/useProductos';
 import { supabase, Producto } from '../lib/supabase';
+import { isDemoActive } from '../demo/useDemoStore';
+import { demoProductosPorCodigo } from '../demo/demoData';
 import { notify } from '../lib/notify';
 import { MarginWarningBadge } from './MarginWarningBadge';
 import { PressableScale } from './PressableScale';
@@ -87,10 +89,12 @@ export function PresupuestoEditModal({ presupuestoId, onClose }: PresupuestoEdit
 
       let prodMap: Record<string, { costo: number; precio_venta: number }> = {};
       if (codigos.length > 0) {
-        const { data: prods } = await supabase
-          .from('productos')
-          .select('codigo_interno, costo, precio_venta')
-          .in('codigo_interno', codigos);
+        const { data: prods } = isDemoActive()
+          ? { data: demoProductosPorCodigo(codigos) }
+          : await supabase
+            .from('productos')
+            .select('codigo_interno, costo, precio_venta')
+            .in('codigo_interno', codigos);
         if (prods) {
           prodMap = Object.fromEntries(
             prods.map((p: any) => [

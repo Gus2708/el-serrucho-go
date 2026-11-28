@@ -1,7 +1,7 @@
 import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import { supabase, ProfitSummaryRow, ProfitDailyRow, ProfitHourlyRow, getDateDaysAgo, getLocalDateStr } from '../lib/supabase';
 import { isDemoActive } from '../demo/useDemoStore';
-import { demoProfitSummary, getDemoDaily, demoProfitHourlyHoy, demoProfitHourlyAyer } from '../demo/demoData';
+import { demoProfitSummary, getDemoDaily, demoProfitHourlyHoy, demoProfitHourlyAyer, getDemoMonthly } from '../demo/demoData';
 
 export interface ProfitMonthlyRow {
   mes:          string;   // 'YYYY-MM'
@@ -99,6 +99,9 @@ export function useProfitMonthly() {
 }
 
 async function fetchProfitMonthly(): Promise<ProfitMonthlyRow[]> {
+  if (isDemoActive()) {
+    return getDemoMonthly();
+  }
   const { data, error } = await supabase
     .from('vw_profit_monthly')
     .select('*')

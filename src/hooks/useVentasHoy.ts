@@ -139,6 +139,12 @@ export function useVentasSearchSummary(search: string, enabled: boolean) {
     queryKey: ['ventas-search-summary', search],
     queryFn: async () => {
       if (!search.trim()) return null;
+      if (isDemoActive()) {
+        const counts = await Promise.all((['ayer', 'semana', 'mes', 'todo'] as const).map(
+          async key => [key, (await fetchVentas(key, 0, demoVentas.length, search)).length] as const,
+        ));
+        return Object.fromEntries(counts) as Record<string, number>;
+      }
       const s = `%${search.trim()}%`;
       
       const periods = [
