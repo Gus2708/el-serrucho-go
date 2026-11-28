@@ -18,7 +18,7 @@ create table public.productos (
 );
 create view public.productos_view with (security_invoker = true) as
   select codigo_interno, descripcion, unidad, codigo_barras, costo, precio_venta, existencia, actualizado_en,
-    descripcion ~ '^[.\s]+$'::text or length(trim(both from descripcion)) <= 2 or descripcion is null or descripcion = ''::text as es_placeholder
+    descripcion ~ '^[.\\s]+$'::text or length(trim(both from descripcion)) <= 2 or descripcion is null or descripcion = ''::text as es_placeholder
   from public.productos;
 create view public.productos_margen_negativo_view with (security_invoker = true) as
   select codigo_interno, descripcion, unidad, codigo_barras, costo, precio_venta, existencia, actualizado_en, es_placeholder
@@ -26,7 +26,7 @@ create view public.productos_margen_negativo_view with (security_invoker = true)
   where precio_venta > 0::numeric and costo > (precio_venta / 1.16);
 grant select on public.productos, public.productos_view, public.productos_margen_negativo_view to authenticated;
 insert into public.productos (codigo_interno, descripcion, costo, precio_venta, referencia) values
-  ('A', 'DESAGUE DE PISO', 5, 1, 'A367-SD-10DR'), ('B', '...', 1, 5, ''), ('C', '  x ', 1, 5, ''), ('D', null, 1, 5, '');
+  ('A', 'DESAGUE DE PISO', 5, 1, 'A367-SD-10DR'), ('B', '...', 1, 5, ''), ('C', '  x ', 1, 5, ''), ('D', null, 1, 5, ''), ('E', 'sssss', 1, 5, ''), ('F', '. . .', 1, 5, '');
 `;
 
 const LEGACY_COLUMNS = ['codigo_interno', 'descripcion', 'unidad', 'codigo_barras', 'costo', 'precio_venta', 'existencia', 'actualizado_en', 'es_placeholder'];
