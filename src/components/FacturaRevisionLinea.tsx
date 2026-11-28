@@ -129,7 +129,7 @@ function etiquetasEvidencia(candidato: MatchCandidate): string[] {
   const fuentes = new Set(candidato.evidence.map(e => e.source));
   return [
     fuentes.has('alias') ? 'Alias del proveedor' : null,
-    ['codigo_interno', 'codigo_barras', 'referencia'].some(f => fuentes.has(f as EvidenceSource)) ? CHIP_CODIGO : null,
+    ['codigo_interno', 'codigo_barras', 'referencia', 'descripcion_codigo'].some(f => fuentes.has(f as EvidenceSource)) ? CHIP_CODIGO : null,
     fuentes.has('descripcion') ? 'Descripción parecida' : null,
   ].filter((e): e is string => e !== null);
 }

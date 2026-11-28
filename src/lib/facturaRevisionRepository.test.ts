@@ -243,6 +243,34 @@ describe('bounded catalog reads', () => {
     return { data: rows };
   };
 
+  describe('supplier code written inside a description', () => {
+    const drain = { ...producto('D1'), descripcion: 'DESAGUE DE PISO 4 REDONDO GRIVEN A367-SD-10DR' };
+    const codeReads = (calls: Call[]) => calls.flatMap(call => stepsOf(call, 'ilike')).filter(([, column]) => column === 'descripcion');
+
+    it.each(['A367-SD-10DR', 'a367sd10dr', 'A367.SD.10DR'])('loads the product for %s', async codigoProveedor => {
+      const { client } = fakeClient({ tables: { productos_view: responderCatalogo([drain]) } });
+      const result = await createFacturaRevisionRepository(client).buscarCandidatos([linea(1, { codigoProveedor, descripcion: null })]);
+      expect(result).toEqual({ productos: [drain], parcial: false });
+    });
+
+    it('adds no description read for codes that are not code-like', async () => {
+      const { client, calls } = fakeClient({ tables: { productos_view: responderCatalogo([]) } });
+      await createFacturaRevisionRepository(client).buscarCandidatos(
+        ['00123', 'GRIVEN', '20V', 'ab_01', 'SIN_CODIGO'].map((codigoProveedor, i) => linea(i + 1, { codigoProveedor, descripcion: null })),
+      );
+      expect(codeReads(calls)).toEqual([]);
+    });
+
+    it('bounds the description code reads and reports a partial lookup', async () => {
+      const { client, calls } = fakeClient({ tables: { productos_view: responderCatalogo([]) } });
+      const result = await createFacturaRevisionRepository(client).buscarCandidatos(
+        Array.from({ length: 41 }, (_x, i) => linea(i + 1, { codigoProveedor: `AB-${100 + i}`, descripcion: null })),
+      );
+      expect(codeReads(calls)).toHaveLength(40);
+      expect(result.parcial).toBe(true);
+    });
+  });
+
   describe('catalog payload shape', () => {
     it.each([null, undefined, { not: 'catalog' }, 'unexpected'])('marks missing or malformed successful data incomplete: %p', async data => {
       const { client } = fakeClient({ tables: { productos_view: { data, error: null } } });
@@ -486,7 +514,7 @@ describe('bounded catalog reads', () => {
     const many = fakeClient({ tables: { productos_view: responderCatalogo([]) } });
     const manyResult = await createFacturaRevisionRepository(many.client).buscarCandidatos(manyLines);
     expect(manyResult.parcial).toBe(true);
-    expect(many.calls.filter(call => stepsOf(call, 'ilike').length > 0)).toHaveLength(80);
+    expect(many.calls.filter(call => stepsOf(call, 'ilike').some(([, column]) => column !== 'descripcion'))).toHaveLength(80);
   });
 
   it('marks partial when a case-insensitive fallback read fails or hits the cap and preserves hybrid/feedback flow', async () => {

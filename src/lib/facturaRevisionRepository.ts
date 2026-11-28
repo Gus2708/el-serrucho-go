@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { CatalogoCodigosBarras, RevisionContenido } from './facturaRevision';
 import type { ExtraidaLinea } from './facturaExtractionContract';
 import {
+  descriptionCodePattern,
   isAbsentIdentifier,
   matchInvoiceLines,
   MATCHING_NORMALIZATION_VERSION,
@@ -261,6 +262,7 @@ const COLLISION_QUERY_CAP = 500;
 const MAX_DESCRIPTION_QUERIES = 40;
 const MAX_CODE_FALLBACK_QUERIES = 40;
 const MAX_CODES_PER_QUERY = 100;
+const MAX_DESCRIPTION_CODE_QUERIES = 40;
 /** Values that can ride inside a PostgREST in.(...) list without quoting or injection risk. */
 const SAFE_FILTER_VALUE = /^[A-Za-z0-9._/-]{1,80}$/;
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -630,6 +632,12 @@ export function createFacturaRevisionRepository(client: RevisionClient): Factura
         let read = client.from('productos_view').select('*');
         for (const term of terms) read = read.ilike('descripcion', `%${term}%`);
         reads.push(read.limit(CATALOG_QUERY_CAP));
+      }
+      // A supplier code may live only inside the description, which the word terms above never carry.
+      const codePatterns = [...new Set(safeCodes.flatMap(code => descriptionCodePattern(code) ?? []))];
+      if (codePatterns.length > MAX_DESCRIPTION_CODE_QUERIES) parcial = true;
+      for (const pattern of codePatterns.slice(0, MAX_DESCRIPTION_CODE_QUERIES)) {
+        reads.push(client.from('productos_view').select('*').ilike('descripcion', pattern).limit(CATALOG_QUERY_CAP));
       }
       // At most one hybrid invoke per lookup, and only for a valid context: a plain lookup is never a billable request.
       let hybridRequest: Promise<unknown> | null = null;

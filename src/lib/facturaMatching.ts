@@ -344,6 +344,16 @@ function isCodeLike(key: string): boolean {
   return key.length >= 4 && /[A-Z]/.test(key) && /\d/.test(key) && !MEASURE.test(key);
 }
 
+/**
+ * `ilike` pattern that loads rows whose description may cite this code, or null when it is not a code. It breaks at
+ * every letter/digit change so any dash, dot or space spelling is reached; the matcher then requires whole words.
+ */
+export function descriptionCodePattern(code: string): string | null {
+  const key = compactCode(code);
+  if (!isCodeLike(key) || !/^[A-Z0-9/]+$/.test(key)) return null;
+  return `%${(key.match(/[A-Z]+|[0-9]+|[/]+/g) ?? []).join('%')}%`;
+}
+
 function descriptionCodes(description: string): Set<string> {
   const words = description.split(/[\s,;:()[\]{}"']+/).map(compactCode).filter(Boolean);
   const codes = new Set<string>();
