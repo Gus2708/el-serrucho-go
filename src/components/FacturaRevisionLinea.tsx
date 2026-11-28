@@ -9,7 +9,7 @@ import { cmpDecimal, parseDecimal } from '../lib/facturaDecimal';
 import { describeCandidateSupport, isAbsentIdentifier, type CandidateSupport, type EvidenceSource, type LineMatch, type MatchCandidate } from '../lib/facturaMatching';
 import { precioVentaValido, resolverPrecioVenta } from '../lib/facturaRevision';
 import type { CalculoLinea, Edicion, EstadoCodigoBarras, LineaCampoEscalar, LineaEfectiva, TipoDocumento } from '../lib/facturaRevision';
-import { ETIQUETA_ESTADO_LINEA, precioCatalogo as precioDeCatalogo, type EstadoLinea } from '../lib/facturaRevisionPasos';
+import { ETIQUETA_ESTADO_LINEA, margenGanancia, precioCatalogo as precioDeCatalogo, type EstadoLinea } from '../lib/facturaRevisionPasos';
 import { Boton, BotonDespliegue, CampoCorregible, Entrada, FilasLista, Texto, avisoImporteOculto, etiquetaMonto, formatoUsdExacto } from './FacturaRevisionCabecera';
 import FacturaCodigoBarrasNuevo, { type CapturaCodigoNuevoProps } from './FacturaCodigoBarrasNuevo';
 import FacturaImporteControl from './FacturaImporteControl';
@@ -70,8 +70,8 @@ export interface FacturaRevisionLineaProps {
   onUsarPrecioActual: () => void;
   /** The shared inventory search for a manual choice: the product picked for this line (not applied yet) and a stale-choice notice. */
   inventario: { producto: Producto | null; aviso: string | null; onBuscar: () => void };
-  /** Applies the picked inventory product with this motive, through the view's fenced batch. */
-  onAsociarManual: (motivo: string) => { ok: boolean };
+  /** Applies the picked inventory product with this motive and selling price (null: none), through the view's fenced batch. */
+  onAsociarManual: (motivo: string, precio: string | null) => { ok: boolean };
   /** Marks the line as a new product through the view's fenced batch (the previous product's price never carries over). */
   onMarcarNuevo: (motivo: string) => { ok: boolean };
   capturaCodigo?: Omit<CapturaCodigoNuevoProps, 'id'> & { contexto: string };
@@ -227,6 +227,8 @@ export default function FacturaRevisionLinea(props: FacturaRevisionLineaProps): 
   const lineaId = efectiva.lineaId;
   const [factor, setFactor] = useState('');
   const [manualMotivo, setManualMotivo] = useState('');
+  // Price typed for a picked inventory product that is not applied yet; it belongs to that product only.
+  const [precioPendiente, setPrecioPendiente] = useState<{ codigo: string; texto: string } | null>(null);
   const [nuevoMotivo, setNuevoMotivo] = useState('');
   const [panelProducto, setPanelProducto] = useState<'manual' | 'nuevo' | null>(null);
   const [cambiandoDesde, setCambiandoDesde] = useState<string | null>(null);
@@ -252,6 +254,10 @@ export default function FacturaRevisionLinea(props: FacturaRevisionLineaProps): 
   const actual = existente && precioCatalogo?.estado === 'listo' ? precioCatalogo.valor : null;
   const sugerido = existente ? null : resolverPrecioVenta({ tipoDocumento, costoNetoUnitario, precioVenta: null });
   const aplicado = resolverPrecioVenta({ tipoDocumento, costoNetoUnitario, precioVenta });
+  // A picked inventory product starts from its current shelf price; the field edits that price until it is applied.
+  const elegidoPendiente = inventario.producto;
+  const textoPendiente = textoPrecioPendiente();
+  const pendienteInvalido = textoPendiente !== null && textoPendiente.trim() !== '' && !precioVentaValido(textoPendiente.trim());
   const descripcion = efectiva.campos.descripcion.valor;
   const cantidad = efectiva.campos.cantidad.valor;
   const titulo = `${esManual ? 'Manual' : '#'}${numero} ${descripcion ?? 'Sin descripción'}`;
@@ -288,10 +294,29 @@ export default function FacturaRevisionLinea(props: FacturaRevisionLineaProps): 
     return { texto: 'Leyendo el precio actual del inventario…', tono: 'muted' };
   }
 
+  function textoPrecioPendiente(): string | null {
+    if (elegidoPendiente === null) return null;
+    if (precioPendiente?.codigo === elegidoPendiente.codigo_interno) return precioPendiente.texto;
+    return precioDeCatalogo(elegidoPendiente) ?? '';
+  }
+
+  function cambiarPrecioPendiente(texto: string): void {
+    if (elegidoPendiente) setPrecioPendiente({ codigo: elegidoPendiente.codigo_interno, texto });
+  }
+
+  /** The price the margin is measured on: the one in the field, or the suggestion a new product would use. */
+  function precioParaMargen(): string | null {
+    if (textoPendiente !== null) return pendienteInvalido ? null : textoPendiente.trim();
+    if (borradorPrecio !== undefined) return null;
+    if (existente) return precioVenta ?? actual;
+    return aplicado?.valor ?? null;
+  }
+
   function estadoPrecio(): { texto: string; tono: 'danger' | 'muted' | 'warning' } {
-    if (borradorPrecio !== undefined) {
+    if (borradorPrecio !== undefined || pendienteInvalido) {
       return { texto: 'Precio no válido. Usa punto decimal, mayor que 0, hasta 12 enteros y 8 decimales. Corrígelo o bórralo para continuar.', tono: 'danger' };
     }
+    if (textoPendiente !== null) return { texto: 'El precio se guarda al usar este producto.', tono: 'muted' };
     if (existente) return estadoPrecioExistente();
     if (aplicado?.origen === 'usuario') return { texto: `Se usará tu precio: ${formatoUsdExacto(aplicado.valor)}`, tono: 'muted' };
     if (aplicado) return { texto: `Se usará el precio sugerido: ${formatoUsdExacto(aplicado.valor)}. Escribe un precio para cambiarlo.`, tono: 'muted' };
@@ -430,9 +455,12 @@ export default function FacturaRevisionLinea(props: FacturaRevisionLineaProps): 
         <Boton
           testID={`${id}-manual-aplicar`}
           label="Usar este producto"
-          disabled={elegido === null || manualMotivo.trim() === ''}
+          disabled={elegido === null || manualMotivo.trim() === '' || pendienteInvalido}
           onPress={() => {
-            if (onAsociarManual(manualMotivo.trim()).ok) setManualMotivo('');
+            const precio = textoPendiente?.trim() || null;
+            if (!onAsociarManual(manualMotivo.trim(), precio).ok) return;
+            setManualMotivo('');
+            setPrecioPendiente(null);
           }}
         />
       </View>
@@ -515,7 +543,7 @@ export default function FacturaRevisionLinea(props: FacturaRevisionLineaProps): 
   }
 
   function renderPrecioVenta(): React.JSX.Element {
-    const hint = existente ? 'Precio con IVA incluido.' : 'Déjalo vacío para usar el precio sugerido.';
+    const hint = existente || textoPendiente !== null ? 'Precio con IVA incluido.' : 'Déjalo vacío para usar el precio sugerido.';
     return (
       <Seccion testID={`${id}-precio`} titulo="Costo y precio de venta">
         <View style={styles.importes}>
@@ -534,8 +562,8 @@ export default function FacturaRevisionLinea(props: FacturaRevisionLineaProps): 
               entrada={{
                 // Only a saved or typed price is the value: an unapplied catalog price stays the placeholder, so clearing
                 // the field leaves it empty instead of snapping back to the catalog figure.
-                value: borradorPrecio ?? precioVenta ?? '',
-                onChangeText: cambiarPrecio,
+                value: textoPendiente ?? borradorPrecio ?? precioVenta ?? '',
+                onChangeText: textoPendiente === null ? cambiarPrecio : cambiarPrecioPendiente,
                 placeholder: placeholderPrecio(),
                 accessibilityLabel: 'Precio de venta (USD)',
                 accessibilityHint: hint,
@@ -547,8 +575,9 @@ export default function FacturaRevisionLinea(props: FacturaRevisionLineaProps): 
           <Texto testID={`${id}-pvp-oculto`} small tone="warning">{oculto}</Texto>
         ) : (
           <>
+            {renderMargen()}
             {precioAccionable ? <Texto testID={`${id}-pvp-estado`} small tone={estadoDelPrecio.tono}>{estadoDelPrecio.texto}</Texto> : null}
-            {actual !== null && borradorPrecio === undefined && (precioVenta === null || !mismoDecimal(precioVenta, actual)) ? (
+            {textoPendiente === null && actual !== null && borradorPrecio === undefined && (precioVenta === null || !mismoDecimal(precioVenta, actual)) ? (
               <Boton testID={`${id}-pvp-usar-actual`} label={`Usar precio actual (${formatoUsdExacto(actual)})`} onPress={onUsarPrecioActual} />
             ) : null}
           </>
@@ -557,7 +586,29 @@ export default function FacturaRevisionLinea(props: FacturaRevisionLineaProps): 
     );
   }
 
+  /** The same margin pill as Compras: IVA-aware, red below 0 %, orange below 15 %, green otherwise. */
+  function renderMargen(): React.JSX.Element {
+    const margen = margenGanancia(precioParaMargen(), costoNetoUnitario);
+    const color = colorMargen(margen);
+    let icono: 'alert-circle' | 'trending-down' | 'trending-up' = 'trending-up';
+    if (margen === null) icono = 'alert-circle';
+    else if (margen < 0) icono = 'trending-down';
+    return (
+      <View testID={`${id}-margen`} style={[styles.margen, { backgroundColor: color + '18', borderColor: color + '38' }]}>
+        <Feather name={icono} size={11} color={color} />
+        <Text style={[styles.margenTexto, { color }]}>{margen === null ? 'falta costo/precio' : `${margen.toFixed(0)}% margen`}</Text>
+      </View>
+    );
+  }
+
+  function colorMargen(margen: number | null): string {
+    if (margen === null || (margen >= 0 && margen < 15)) return colors.warning;
+    if (margen < 0) return colors.danger;
+    return colors.success;
+  }
+
   function placeholderPrecio(): string {
+    if (textoPendiente !== null) return 'Escribe el precio de venta';
     if (existente) return actual === null ? 'Escribe el precio de venta' : formatoUsdExacto(actual);
     return sugerido ? formatoUsdExacto(sugerido.valor) : 'Sin precio sugerido';
   }
@@ -684,7 +735,9 @@ export default function FacturaRevisionLinea(props: FacturaRevisionLineaProps): 
 }
 
 const styles = StyleSheet.create({
-  tarjeta: { borderWidth: 0.5, borderRadius: 12, padding: 12, gap: 10 },
+  margen: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 4, borderRadius: 999, borderWidth: 0.5, paddingVertical: 2, paddingHorizontal: 8 },
+  margenTexto: { fontSize: scaleFont(10), fontFamily: 'JetBrainsMono_700Bold' },
+  tarjeta:{ borderWidth: 0.5, borderRadius: 12, padding: 12, gap: 10 },
   cabeza: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, minHeight: 44 },
   cabezaTexto: { flexGrow: 1, flexShrink: 1, flexBasis: 0, gap: 3 },
   cabezaEstado: { alignItems: 'flex-end', gap: 6 },

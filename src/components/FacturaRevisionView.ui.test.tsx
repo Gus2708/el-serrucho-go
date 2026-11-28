@@ -1146,6 +1146,20 @@ describe('PVP suggestion: document type, subdued placeholder, typed price (S18)'
     expect(saved.lineas.map(l => l.correcciones.precioUnitario ?? null)).toEqual([null, null, null]);
   });
 
+  it('an inventory pick shows its current price in the field before it is applied and saves the price edited there', async () => {
+    const repo = fakeRepo();
+    await startRevision(repo);
+    await pressId('revision-linea-1-manual-buscar');
+    await pressId('producto-picker-fila-SKU-1');
+    expect(valueOf(pvp(1))).toBe('12');
+    await typeId(pvp(1), '13.5');
+    await typeId('revision-linea-1-manual-motivo', 'Mismo articulo');
+    await pressId('revision-linea-1-manual-aplicar');
+    expect(valueOf(pvp(1))).toBe('13.5');
+    await pressId('revision-guardar');
+    expect(lastSaved(repo).contenido.lineas[0].precioVenta).toBe('13.5');
+  });
+
   it('a typed price survives a cost change while the placeholder follows the new cost; clearing restores the default', async () => {
     const repo = fakeRepo();
     await listaConCosto(repo);
@@ -2647,10 +2661,10 @@ describe('existing product price and inventory search (S6/S7)', () => {
     await typeId('revision-linea-1-pvp-valor', '12,5');
     expect(textOf('revision-pvp-pendiente')).toMatch(/Corrige el precio de venta del producto 1/);
     await buscarEnInventario(1, 'SKU-2');
-    // Picking a row applies nothing yet: the old product and its invalid text stay.
+    // Picking a row applies nothing yet: the old product stays, while the field already shows the picked product's price.
     expect(textOf('revision-linea-1-decision')).toMatch(/Asociado a 00123/);
     expect(textOf('revision-linea-1-manual-elegido')).toContain('Articulo 2 inventario');
-    expect(valor(1)).toBe('12,5');
+    expect(valor(1)).toBe('9.5');
     await pressId('revision-linea-1-manual-motivo-sugerido');
     await pressId('revision-linea-1-manual-aplicar');
     expect(textOf('revision-linea-1-decision')).toMatch(/Asociado a SKU-2/);

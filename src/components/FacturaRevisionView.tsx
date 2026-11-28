@@ -479,7 +479,7 @@ export default function FacturaRevisionView(props: FacturaRevisionViewProps): Re
   }
 
   /** Applies a product identity with its catalog price; only a successful change of product drops the old invalid draft. */
-  function aplicarProducto(linea: BusquedaInventario, asociacion: AsociacionRevision, producto: Producto | null): { ok: boolean } {
+  function aplicarProducto(linea: BusquedaInventario, asociacion: AsociacionRevision, producto: { readonly precio_venta?: unknown } | null): { ok: boolean } {
     const resultado = control.editarConAsociacion({ ...linea, ediciones: actual => edicionesElegirProducto(actual, asociacion, producto) });
     if (resultado.ok && linea.esperada.codigoInterno !== asociacion.codigoInterno) setBorradorPrecio(linea.lineaId, null);
     return resultado;
@@ -517,11 +517,12 @@ export default function FacturaRevisionView(props: FacturaRevisionViewProps): Re
     setEleccionesInventario(actual => ({ ...actual, [busqueda.lineaId]: { ...busqueda, producto } }));
   }
 
-  function asociarDesdeInventario(lineaId: string, motivo: string): { ok: boolean } {
+  /** `precio` is the selling price shown (and maybe edited) for the picked product; it replaces its catalog price. */
+  function asociarDesdeInventario(lineaId: string, motivo: string, precio: string | null): { ok: boolean } {
     const eleccion = eleccionesInventario[lineaId];
     if (!eleccion) return { ok: false };
     const asociacion: AsociacionRevision = { tipo: 'confirmado', codigoInterno: eleccion.producto.codigo_interno, evidencia: 'manual', motivo };
-    const resultado = aplicarProducto(eleccion, asociacion, eleccion.producto);
+    const resultado = aplicarProducto(eleccion, asociacion, { precio_venta: precio });
     setEleccionesInventario(actual => sinClave(actual, lineaId));
     if (!resultado.ok) setAvisosInventario(actual => ({ ...actual, [lineaId]: AVISO_ELECCION_VENCIDA }));
     return resultado;
@@ -774,7 +775,7 @@ export default function FacturaRevisionView(props: FacturaRevisionViewProps): Re
         productoElegido={linea.asociacion.tipo === 'confirmado' && linea.asociacion.codigoInterno !== null ? control.productoCatalogoDe(linea.asociacion.codigoInterno) ?? null : null}
         onUsarPrecioActual={() => usarPrecioActual(linea, contextoCaptura)}
         inventario={{ producto: eleccionesInventario[linea.lineaId]?.producto ?? null, aviso: avisosInventario[linea.lineaId] ?? null, onBuscar: () => abrirInventario(linea, contextoCaptura) }}
-        onAsociarManual={motivo => asociarDesdeInventario(linea.lineaId, motivo)}
+        onAsociarManual={(motivo, precio) => asociarDesdeInventario(linea.lineaId, motivo, precio)}
         capturaCodigo={control.carga === 'listo' && control.ocupado === null && !control.conflicto ? {
           contexto: `${contextoCaptura}|${contenido.extraccion_id}|${control.ultimaFila?.revision ?? 0}`,
           codigo: contenido.lineas.find(l => l.lineaId === linea.lineaId)?.codigoBarras.codigoEscaneado,

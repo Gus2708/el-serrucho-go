@@ -339,6 +339,18 @@ export function precioCatalogo(producto: { readonly precio_venta?: unknown } | u
 }
 
 /**
+ * Profit margin in percent of a shelf price (IVA 16% included) over a net cost without IVA, the same formula Compras
+ * shows. Display only: null until both amounts are positive.
+ */
+export function margenGanancia(precioConIva: string | null, costoSinIva: string | null): number | null {
+  const precio = Number(precioConIva ?? Number.NaN);
+  const costo = Number(costoSinIva ?? Number.NaN);
+  if (!(precio > 0) || !(costo > 0)) return null;
+  const precioSinIva = precio / 1.16;
+  return ((precioSinIva - costo) / precioSinIva) * 100;
+}
+
+/**
  * The edits of one explicit product choice, applied together. Choosing the same product again keeps any typed price;
  * any other choice takes that product's current catalog price (or none), so the previous product's price never carries
  * over. A new product has no catalog price: its existing cost-based suggestion applies.

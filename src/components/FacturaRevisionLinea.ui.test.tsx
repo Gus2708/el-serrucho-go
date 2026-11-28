@@ -136,8 +136,24 @@ describe('candidate cards', () => {
     expect(p.onEditar).not.toHaveBeenCalled();
     expect(p.onAsociarManual).not.toHaveBeenCalled();
     fireEvent.press(screen.getByTestId(`${ID}-manual-aplicar`));
-    expect(p.onAsociarManual).toHaveBeenCalledWith('La sugerencia era otro producto');
+    expect(p.onAsociarManual).toHaveBeenCalledWith('La sugerencia era otro producto', '48.5');
     expect(p.onEditar).not.toHaveBeenCalled();
+  });
+
+  it('prefills a pending inventory choice with its current price, editable before it is applied', () => {
+    const elegido = producto('01637', 'DESAGUE DE PISO 4', { precio_venta: 4.5 });
+    const p = props(undefined, { inventario: { producto: elegido, aviso: null, onBuscar: jest.fn() } });
+    draw(p);
+    expect(screen.getByTestId(`${ID}-pvp-valor`).props.value).toBe('4.5');
+    fireEvent.changeText(screen.getByTestId(`${ID}-pvp-valor`), 'abc');
+    fireEvent.press(screen.getByTestId(`${ID}-manual-abrir`));
+    fireEvent.press(screen.getByTestId(`${ID}-manual-motivo-sugerido`));
+    expect(screen.getByTestId(`${ID}-manual-aplicar`).props.accessibilityState.disabled).toBe(true);
+    fireEvent.changeText(screen.getByTestId(`${ID}-pvp-valor`), '5.25');
+    expect(screen.getByTestId(`${ID}-pvp-valor`).props.value).toBe('5.25');
+    expect(p.onEditar).not.toHaveBeenCalled();
+    fireEvent.press(screen.getByTestId(`${ID}-manual-aplicar`));
+    expect(p.onAsociarManual).toHaveBeenCalledWith('La sugerencia era otro producto', '5.25');
   });
 
   it('says when an inventory choice went stale instead of applying it', () => {
@@ -678,5 +694,31 @@ describe('chosen product name from the retained catalog row (NEW-V3)', () => {
   it('never invents a name when no catalog row is retained', () => {
     draw(props(match(), { efectiva: { ...efectiva(), asociacion: manual } as LineaEfectiva, productoElegido: null }));
     expect(textos(`${ID}-elegido`)[0]).toBe('Código ZZ-9');
+  });
+});
+
+describe('selling price margin (as in Compras)', () => {
+  const confirmado = { ...efectiva(), asociacion: { tipo: 'confirmado', codigoInterno: '01637', evidencia: 'manual', motivo: 'Mismo articulo' } } as LineaEfectiva;
+  const calculo = { costoNetoUnitarioStock: '3.34' } as CalculoLinea;
+  const catalogo = { estado: 'listo', valor: '4.5' } as const;
+
+  it('shows the IVA-aware margin of the selling price over the net cost and follows the price', () => {
+    const view = draw(props(undefined, { efectiva: confirmado, calculo, precioVenta: '4.5', precioCatalogo: catalogo }));
+    expect(textos(`${ID}-margen`)).toEqual(['14% margen']);
+    view.rerender(<ThemeProvider><FacturaRevisionLinea {...props(undefined, { efectiva: confirmado, calculo, precioVenta: '3', precioCatalogo: catalogo })} /></ThemeProvider>);
+    expect(textos(`${ID}-margen`)).toEqual(['-29% margen']);
+  });
+
+  it('says the cost or price is missing when there is no net cost yet', () => {
+    draw(props(undefined, { efectiva: confirmado, precioVenta: '4.5', precioCatalogo: catalogo }));
+    expect(textos(`${ID}-margen`)).toEqual(['falta costo/precio']);
+  });
+
+  it('uses the pending price of an inventory choice', () => {
+    const elegido = producto('01637', 'DESAGUE DE PISO 4', { precio_venta: 4.5 });
+    draw(props(undefined, { calculo, inventario: { producto: elegido, aviso: null, onBuscar: jest.fn() } }));
+    expect(textos(`${ID}-margen`)).toEqual(['14% margen']);
+    fireEvent.changeText(screen.getByTestId(`${ID}-pvp-valor`), '5');
+    expect(textos(`${ID}-margen`)).toEqual(['23% margen']);
   });
 });
