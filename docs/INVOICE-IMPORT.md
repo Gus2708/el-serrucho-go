@@ -66,6 +66,10 @@ The photo viewer and camera retain their existing guarded behavior.
 - Inventory search looks for a code-like term (letters and digits, no spaces)
   anywhere in the description. A term typed without dashes does not find a
   dashed code.
+- Hybrid's `referencia` is searched and matched through `productos_view`. Apply
+  `20261128000000_productos_view_referencia.sql` before publishing this app
+  code. An empty reference counts as none. The negative-margin filter does not
+  search it.
 - A new product still needs its captured code and a clean current collision
   check. Capturing a code alone does not create a catalog product.
 - Changing the invoice, photo, session or review invalidates pending work as

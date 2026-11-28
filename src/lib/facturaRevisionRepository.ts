@@ -619,6 +619,7 @@ export function createFacturaRevisionRepository(client: RevisionClient): Factura
       for (const part of chunk(safeCodes, MAX_CODES_PER_QUERY)) {
         reads.push(client.from('productos_view').select('*').in('codigo_interno', part).limit(CATALOG_QUERY_CAP));
         reads.push(client.from('productos_view').select('*').in('codigo_barras', part).limit(CATALOG_QUERY_CAP));
+        reads.push(client.from('productos_view').select('*').in('referencia', part).limit(CATALOG_QUERY_CAP));
       }
       const exactReadCount = reads.length;
       const patternsByTerms = new Map<string, string[]>();
@@ -677,6 +678,7 @@ export function createFacturaRevisionRepository(client: RevisionClient): Factura
           const literal = escapeIlikeLiteral(code);
           fallbackReads.push(client.from('productos_view').select('*').ilike('codigo_interno', literal).limit(CATALOG_QUERY_CAP));
           fallbackReads.push(client.from('productos_view').select('*').ilike('codigo_barras', literal).limit(CATALOG_QUERY_CAP));
+          fallbackReads.push(client.from('productos_view').select('*').ilike('referencia', literal).limit(CATALOG_QUERY_CAP));
         }
         const fallbackResults = await Promise.all(fallbackReads.map(read => readCatalog(read, CATALOG_QUERY_CAP)));
         for (const result of fallbackResults) {

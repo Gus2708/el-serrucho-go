@@ -88,15 +88,15 @@ describe('buildBarcodeSearchVariants & cleanScannedBarcode', () => {
 describe('buildSearchClauses', () => {
   it('finds a code-like term anywhere in descripcion, ignoring dash and dot spelling', () => {
     expect(buildSearchClauses('A367-SD-10DR')).toBe(
-      'descripcion.ilike.%A367%SD%10DR%,descripcion.ilike.A367-SD-10DR%,' +
-      'codigo_interno.ilike.A367-SD-10DR%,codigo_barras.ilike.A367-SD-10DR%',
+      'descripcion.ilike.%A367%SD%10DR%,referencia.ilike.%A367%SD%10DR%,descripcion.ilike.A367-SD-10DR%,' +
+      'codigo_interno.ilike.A367-SD-10DR%,codigo_barras.ilike.A367-SD-10DR%,referencia.ilike.A367-SD-10DR%',
     );
     expect(buildSearchClauses('a367sd10dr')).toContain('descripcion.ilike.%A367SD10DR%');
   });
 
   it.each(['MARTILLO', 'TUBO PVC', '20V', 'A36', '4X4 PVC', 'AB,1(2)'])('keeps the prefix search for %s', term => {
     expect(buildSearchClauses(term)).toBe(
-      `descripcion.ilike.${term}%,codigo_interno.ilike.${term}%,codigo_barras.ilike.${term}%`,
+      `descripcion.ilike.${term}%,codigo_interno.ilike.${term}%,codigo_barras.ilike.${term}%,referencia.ilike.${term}%`,
     );
   });
 
@@ -107,8 +107,13 @@ describe('buildSearchClauses', () => {
 
   it('keeps wildcard search', () => {
     expect(buildSearchClauses('*tubo pvc')).toBe(
-      'descripcion.ilike.%TUBO%PVC%,codigo_interno.ilike.%TUBO%PVC%,codigo_barras.ilike.%TUBO%PVC%',
+      'descripcion.ilike.%TUBO%PVC%,codigo_interno.ilike.%TUBO%PVC%,codigo_barras.ilike.%TUBO%PVC%,referencia.ilike.%TUBO%PVC%',
     );
+  });
+
+  it.each(['MARTILLO', '*tubo', 'A367-SD-10DR'])('never filters the margin view by referencia, which it does not expose (%s)', term => {
+    expect(buildSearchClauses(term, false)).toContain('descripcion');
+    expect(buildSearchClauses(term, false)).not.toContain('referencia');
   });
 
   it('returns null for a blank term', () => {

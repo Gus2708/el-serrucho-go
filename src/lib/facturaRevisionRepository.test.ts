@@ -271,6 +271,13 @@ describe('bounded catalog reads', () => {
     });
   });
 
+  it.each(['REF-77', 'ref-77'])('loads a product by its Hybrid reference (%s)', async codigoProveedor => {
+    const row = { ...producto('P1'), referencia: 'REF-77' };
+    const { client } = fakeClient({ tables: { productos_view: responderCatalogo([row]) } });
+    const result = await createFacturaRevisionRepository(client).buscarCandidatos([linea(1, { codigoProveedor, descripcion: null })]);
+    expect(result).toEqual({ productos: [row], parcial: false });
+  });
+
   describe('catalog payload shape', () => {
     it.each([null, undefined, { not: 'catalog' }, 'unexpected'])('marks missing or malformed successful data incomplete: %p', async data => {
       const { client } = fakeClient({ tables: { productos_view: { data, error: null } } });
@@ -454,7 +461,7 @@ describe('bounded catalog reads', () => {
 
     expect(result.productos).toEqual([internal, barcode]);
     expect(result.parcial).toBe(false);
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(3); // internal code, barcode, reference
     expect(calls.flatMap(call => stepsOf(call, 'ilike'))).toEqual([]);
   });
 
@@ -499,6 +506,7 @@ describe('bounded catalog reads', () => {
     expect(ilikeSteps).toEqual([
       ['ilike', 'codigo_interno', 'ab\\_01'],
       ['ilike', 'codigo_barras', 'ab\\_01'],
+      ['ilike', 'referencia', 'ab\\_01'],
     ]);
   });
 
@@ -514,7 +522,7 @@ describe('bounded catalog reads', () => {
     const many = fakeClient({ tables: { productos_view: responderCatalogo([]) } });
     const manyResult = await createFacturaRevisionRepository(many.client).buscarCandidatos(manyLines);
     expect(manyResult.parcial).toBe(true);
-    expect(many.calls.filter(call => stepsOf(call, 'ilike').some(([, column]) => column !== 'descripcion'))).toHaveLength(80);
+    expect(many.calls.filter(call => stepsOf(call, 'ilike').some(([, column]) => column !== 'descripcion'))).toHaveLength(120);
   });
 
   it('marks partial when a case-insensitive fallback read fails or hits the cap and preserves hybrid/feedback flow', async () => {

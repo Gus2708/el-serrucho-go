@@ -62,11 +62,11 @@ export function isPlaceholder(p: Producto): boolean {
 }
 
 /** PostgREST `or` clauses for the inventory search, or null when there is nothing to search. */
-export function buildSearchClauses(search: string): string | null {
+export function buildSearchClauses(search: string, withReferencia = true): string | null {
   const trimmed = normalizeSearchTerm(search).trim();
   if (!trimmed) return null;
-  // NOTE: referencia no está en la vista — solo buscar en columnas existentes
-  const columns = ['descripcion', 'codigo_interno', 'codigo_barras'];
+  const reference = withReferencia ? ['referencia'] : [];
+  const columns = ['descripcion', 'codigo_interno', 'codigo_barras', ...reference];
   const isCode39Wrapped = /^\*[^*\s]+\*$/.test(trimmed);
   if (trimmed.includes('*') && !isCode39Wrapped) {
     // Wildcard mode: busca en cualquier posición
@@ -90,7 +90,8 @@ export function buildSearchClauses(search: string): string | null {
   // A supplier code sits anywhere in the name; '%' for dashes and dots also reaches the spaced spelling.
   // shortcut: a term typed without dashes does not find a dashed code; needs a normalized column or RPC.
   if (/^(?=.*[A-Z])(?=.*\d)[A-Z0-9./-]{4,}$/.test(trimmed)) {
-    clauses.unshift(`descripcion.ilike.%${trimmed.replace(/[-.]/g, '%')}%`);
+    const anywhere = `%${trimmed.replace(/[-.]/g, '%')}%`;
+    clauses.unshift(...['descripcion', ...reference].map(column => `${column}.ilike.${anywhere}`));
   }
   return clauses.join(',');
 }
@@ -110,7 +111,8 @@ async function fetchProductos(
         const desc = normalizeSearchTerm(p.descripcion);
         const interno = normalizeSearchTerm(p.codigo_interno);
         const barras = normalizeSearchTerm(p.codigo_barras);
-        if (desc.includes(clean) || interno.includes(clean) || barras.includes(clean)) {
+        const referencia = normalizeSearchTerm(p.referencia ?? '');
+        if (desc.includes(clean) || interno.includes(clean) || barras.includes(clean) || referencia.includes(clean)) {
           return true;
         }
         return variants.some(v => barras === v || interno === v || barras.startsWith(v));
@@ -137,7 +139,8 @@ async function fetchProductos(
     .order('descripcion')
     .range(offset, offset + PAGE_SIZE - 1);
 
-  const clauses = buildSearchClauses(search);
+  // productos_margen_negativo_view lists its columns explicitly and has no referencia.
+  const clauses = buildSearchClauses(search, filter !== 'margen_negativo');
   if (clauses) query = query.or(clauses);
 
   switch (filter) {
