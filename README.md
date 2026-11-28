@@ -68,7 +68,10 @@ For evaluation and portfolio demonstration without requiring active credentials 
 | **Hybrid Writeback Engine** | Bi-directional synchronization bridging Supabase with local POS (HybridLite) via Python hardware automation (`SendInput`) |
 | **Role Approval Gates** | Three-tier security model (Admin, Super-employee, Employee) with approval workflows for stock adjustments and purchase queues |
 | **RBAC** | Role-based access for Administrators and Employees with tailored interfaces, plus single-session enforcement |
+| **Cost Discounts** | Per-item, invoice-wide and cascaded percentage discounts on purchases, applied before VAT |
 | **Órdenes Hub** | One tab, seven work areas: Ajuste · Aprobaciones · Presupuesto · Compras · Directorio · Fallas · Historial |
+| **Supplier Invoice Import** | Photo/PDF or manual invoice capture in three steps (Factura → Productos → Compra), multimodal extraction, guarded product matching and an editable purchase draft (see `docs/INVOICE-IMPORT.md`) |
+| **Smart Product Matching** | Supplier aliases learned from reviews, supplier codes read inside descriptions, `referencia` search and semantic lookup via the `consultar-productos-semantico` Edge Function |
 | **Quotes & Orders** | Build quotes (`presupuestos`), convert them into POS orders, with manual per-item pricing |
 | **Unfinished Drafts** | Purchases and orders can be parked mid-build and resumed later (`borradores`) |
 | **Barcode Scanning** | Native camera scanner (`expo-camera`) with a ZXing-based fallback on web |
@@ -91,6 +94,8 @@ El Serrucho GO enforces strict security best practices audited through a compreh
 - **Storage Path Traversal Protection**: Bucket file uploads are sanitized via `sanitizeStorageFileName()`, stripping directory traversal (`../`) and non-whitelisted characters.
 - **Brute Force Protection**: Client-side rate limiting (`rateLimit.ts`) enforces lockouts after repeated failed logins with generic error feedback to prevent account enumeration.
 - **PostgreSQL Row-Level Security (RLS)**: Fine-grained RLS policies on all tables, paired with `SECURITY DEFINER` RPCs for privileged actions.
+- **Anonymous Read Hardening**: Phased migrations (P0–P5) close anonymous reads and `SECURITY DEFINER` helpers to API roles. They are versioned but **not applied** until the rollout checklist in [docs/SECURITY-ANON-READS.md](docs/SECURITY-ANON-READS.md) is signed off.
+- **Session-Gated Realtime**: Realtime channels and demo reads open only with a real authenticated session.
 
 ---
 
@@ -103,14 +108,14 @@ El Serrucho GO enforces strict security best practices audited through a compreh
 - **Charts**: `react-native-gifted-charts`, `react-native-svg`
 - **Lists**: `@shopify/flash-list`
 - **Web/PWA**: `react-native-web`, custom `service-worker.js` + `manifest.webmanifest`, deployed on Vercel
-- **Testing**: Jest (`babel-preset-expo`) + `@testing-library/react-native`
+- **Testing**: Jest (`babel-preset-expo`) + `@testing-library/react-native`, a dedicated UI config, and PGlite-based SQL tests for migrations and RPCs
 - **Observability**: [@sentry/react-native](https://docs.sentry.io/platforms/react-native/) — Real-time crash reporting, distributed tracing with Expo Router, and mobile session replay
 
 ### Backend
 - **Platform**: [Supabase](https://supabase.com/)
 - **Database**: PostgreSQL with Row Level Security (RLS) & Approval RPCs
 - **Realtime**: Supabase Realtime for instant dashboard & writeback status chips updates
-- **Serverless**: Edge Functions (`send-push`, `detect-anomalies`)
+- **Serverless**: Edge Functions (`send-push`, `detect-anomalies`, `procesar-factura-multimodal`, `recalcular-revision-factura`, `materializar-compra-factura`, `consultar-productos-semantico`)
 - **Agent Memory**: [Engram](https://github.com/Gentleman-Programming/engram) persistent memory engine
 
 ---
@@ -151,6 +156,9 @@ El Serrucho GO enforces strict security best practices audited through a compreh
 │   │   ├── AprobacionesView.tsx  # Role gate approval inbox
 │   │   ├── BorradoresView.tsx    # Parked (unfinished) purchases & orders
 │   │   ├── FallasView.tsx        # Business failure log
+│   │   ├── FacturaRevisionView.tsx # Supplier invoice review (steps, lines, header)
+│   │   ├── FacturaProveedorEditor.tsx # Invoice capture shell (photo/manual)
+│   │   ├── ProductoPickerModal.tsx / ProveedorPickerModal.tsx # Shared inventory & supplier pickers
 │   │   ├── Sidebar.tsx           # Desktop-web navigation rail
 │   │   ├── PressableScale.tsx    # Motion primitives (see src/theme/motion.ts)
 │   │   └── ...                   # SparklineChart, SyncBadge, StatCard, etc.
@@ -165,8 +173,11 @@ El Serrucho GO enforces strict security best practices audited through a compreh
 │   │   └── ...                   # useProductos, useUserRole, useCompra, etc.
 │   ├── lib/
 │   │   ├── supabase.ts           # Typed Supabase client
+│   │   ├── facturaMatching.ts    # Invoice-to-product matching & evidence ranking
+│   │   ├── facturaRevisionPasos.ts # Guided review step logic
 │   │   ├── retry.ts              # Cold-start fetch retry (PWA resume)
 │   │   └── pdfStorage.ts         # Shared PDF upload helper
+│   ├── demo/                     # In-memory demo sandbox data & session-gated subscriptions
 │   ├── utils/pdfGenerator.ts     # Print-safe PDF document builders
 │   └── theme/
 │       ├── motion.ts             # Duration/easing tokens
@@ -176,12 +187,19 @@ El Serrucho GO enforces strict security best practices audited through a compreh
 │   ├── WRITEBACK-PIPELINE.md     # Stock/Price writeback specification
 │   ├── REGISTRO-DIRECTORIO-PIPELINE.md # Directory writeback specification
 │   ├── PLAN-ZELLE-LISTENER.md    # MS Graph Zelle notification specification
-│   └── CREDITOS.md               # Accounts-receivable ledger (separate app)
+│   ├── CREDITOS.md               # Accounts-receivable ledger (separate app)
+│   ├── INVOICE-IMPORT.md         # Supplier invoice import workflow
+│   ├── SUPPLIER-INVOICE-REVIEW.md # Invoice review & matching rules
+│   ├── INVOICE-WRITEBACK-ORIGIN.md # Purchase origin lookup for writeback
+│   ├── INVOICE-MATCHING-WEB-ROLLOUT.md # Web rollout evidence
+│   └── SECURITY-ANON-READS.md    # Anonymous read hardening rollout
 ├── public/                       # PWA assets (manifest, service worker, icons)
 ├── supabase/
-│   ├── migrations/               # PostgreSQL migration chain (001–043)
-│   └── functions/                # Edge functions (send-push, detect-anomalies)
+│   ├── migrations/               # PostgreSQL migration chain (78 files; 001–043 then timestamped)
+│   ├── functions/                # Edge functions (send-push, detect-anomalies, invoice & semantic search)
+│   └── tests/                    # SQL tests (PGlite) for RPCs, views and hardening
 ├── vercel.json                   # PWA rewrites + cache headers
+├── scripts/bump-version.js       # Consistent version bump (package, app.json, lockfile)
 ├── PRODUCT.md                    # Product & interaction principles
 └── .mcp.json                     # MCP server config (Supabase + Engram)
 ```
@@ -220,6 +238,7 @@ App (El Serrucho Go)                Supabase (PostgreSQL Queue)           Backen
 3. **Customer Orders (`pedidos_app_items`):** Emits presales/delivery notes into HybridLite (`TPedidos.dat`) so cashiers can instantly retrieve and bill them without manual line entry. Supports manual per-item pricing.
 4. **Directory Registration (`registro_clientes_app` / `registro_proveedores_app`):** Registers new clients and suppliers in HybridLite (`TClientes.Dat` / `TProveedores.Dat`) and populates their assigned IDs.
 5. **Zelle Payment Alerts (`pagos_zelle`):** Monitors Bank of America notifications via MS Graph API, inserting records and firing push notifications & realtime sound alerts.
+6. **Supplier Invoices (`factura_revision_*`):** Invoices are read, matched and reviewed, then materialized into an editable purchase draft. Purchases keep an origin reference for writeback lookup (`docs/INVOICE-WRITEBACK-ORIGIN.md`). Imported purchase emission stays blocked until separately approved.
 
 ### Status Machine (`backend_status`)
 - `espera_aprobacion` ➔ `pendiente` ➔ `aplicando` ➔ `completado` | `error` | `rechazado`
@@ -236,7 +255,7 @@ Migrations `041_creditos.sql`, `042_creditos_hardening.sql`, and `043_creditos_r
 
 - Node.js (latest LTS)
 - Expo Go app (physical device) or Android/iOS emulator
-- A Supabase project with migrations 001–043 applied
+- A Supabase project with all migrations in `supabase/migrations` applied (the anonymous read hardening set is opt-in, see `docs/SECURITY-ANON-READS.md`)
 - Engram CLI (`engram`) installed for AI memory sync
 
 ### Environment Variables
@@ -271,7 +290,10 @@ npm start
 | `npm run build:apk` | EAS Android preview build |
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm run lint` | ESLint over `.ts` / `.tsx` |
-| `npm test` | Jest suite (8 suites, 46 tests: security, demo, pdfStorage, pdfGenerator, retry, rateLimit, safeUrl) |
+| `npm test` | Jest unit suite (security, demo, PDFs, retry, rate limit, invoice matching, version bump) |
+| `npm run test:ui` | Component tests with the UI Jest config |
+| `npm run test:sql` | SQL tests over migrations and RPCs (PGlite) |
+| `npm run bump` / `bump:patch` / `bump:minor` | Bump the app version consistently across files |
 
 ---
 
@@ -291,7 +313,14 @@ npm start
 
 ## Changelog
 
-### v2.6 (Current)
+### Web 1.2.x (Current, latest 1.2.16)
+- **Supplier Invoice Import**: guided three-step flow with photo/PDF capture, multimodal reading, explicit safe product choices, shared inventory and supplier pickers, and an editable purchase draft.
+- **Matching Engine**: supplier aliases learned from reviews, provenance-aware evidence, supplier codes inside descriptions, `referencia` search, semantic lookup Edge Function and an offline evaluation corpus.
+- **Cost Discounts**: per-item, general and cascaded discounts in purchases; invoice-wide percentage discounts before VAT.
+- **Security**: phased anonymous read hardening migrations (not applied), session-gated realtime and demo reads, invoker-only search RPCs.
+- **Fixes**: browser notification permission requested only explicitly, deduplicated local order mirrors, resolved creator names in history.
+
+### v2.6
 - **Recruiter Demo Mode**: 1-click exploration from login screen with realistic simulated sales trends, sparklines, catalog items, and zero network writes (Zustand + TanStack sandbox).
 - **Double-Pass Security Hardening & TDD**: Complete resolution of XSS in PDF templates (`escHtml`), storage path traversal prevention (`sanitizeStorageFileName`), safe protocol URL validation (`safeUrl.ts`), brute force rate limiting on login (`rateLimit.ts`), and strict HTTP headers (`X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, HSTS).
 - **Expanded Test Suite**: 8 suites and 46 unit tests passing across all security vectors, demo state, and storage logic.

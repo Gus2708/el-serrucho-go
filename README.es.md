@@ -68,7 +68,10 @@ Diseñado para evaluación técnica, pruebas interactivas y demostración de por
 | **Motor de Writeback Híbrido** | Sincronización bidireccional entre Supabase y el POS local (HybridLite) mediante automatización de hardware en Python (`SendInput`) |
 | **Control de Aprobaciones por Rol** | Modelo de seguridad de tres niveles (Admin, Superempleado, Empleado) con flujo de aprobación de ajustes y compras |
 | **RBAC y Sesión Única** | Control de acceso basado en roles con interfaces adaptadas y expulsión automática de sesiones simultáneas (`useSessionEnforcer`) |
+| **Descuentos de Costo** | Descuentos porcentuales por ítem, generales de factura y en cascada en compras, aplicados antes del IVA |
 | **Hub de Órdenes Centralizado** | Pestaña unificada con 7 áreas de trabajo: Ajuste · Aprobaciones · Presupuesto · Compras · Directorio · Fallas · Historial |
+| **Importación de Facturas de Proveedor** | Captura por foto/PDF o manual en tres pasos (Factura → Productos → Compra), lectura multimodal, emparejamiento guiado de productos y borrador de compra editable (ver `docs/INVOICE-IMPORT.md`) |
+| **Emparejamiento Inteligente de Productos** | Alias de proveedor aprendidos de las revisiones, códigos de proveedor leídos en descripciones, búsqueda por `referencia` y búsqueda semántica con la Edge Function `consultar-productos-semantico` |
 | **Presupuestos y Pedidos** | Creación de cotizaciones (`presupuestos`), conversión a pedidos de caja con precios manuales por ítem |
 | **Borradores Automáticos** | Las compras y pedidos pueden guardarse a medio completar y reanudarse posteriormente (`borradores`) |
 | **Lector de Código de Barras** | Escaneo nativo por cámara (`expo-camera`) con fallback automático basado en ZXing para navegadores web |
@@ -91,6 +94,8 @@ El Serrucho GO implementa las mejores prácticas de seguridad de la industria, a
 - **Protección contra Path Traversal en Almacenamiento**: Sanitización de nombres de archivo con `sanitizeStorageFileName()`, neutralizando secuencias de escape de directorio (`../`) y caracteres no autorizados.
 - **Protección contra Fuerza Bruta**: Rate limiting del lado cliente (`rateLimit.ts`) con bloqueo temporal tras 5 intentos fallidos y mensajes genéricos que impiden la enumeración de cuentas.
 - **Seguridad a Nivel de Filas en PostgreSQL (RLS)**: Políticas RLS estrictas en todas las tablas combinadas con funciones RPC `SECURITY DEFINER` para operaciones privilegiadas.
+- **Endurecimiento de Lecturas Anónimas**: Migraciones por fases (P0–P5) que cierran lecturas anónimas y helpers `SECURITY DEFINER` a los roles de API. Están versionadas pero **no aplicadas** hasta completar el checklist de [docs/SECURITY-ANON-READS.md](docs/SECURITY-ANON-READS.md).
+- **Realtime Condicionado a Sesión**: Los canales Realtime y las lecturas demo solo se abren con una sesión autenticada real.
 
 ---
 
@@ -180,11 +185,17 @@ El Serrucho GO implementa las mejores prácticas de seguridad de la industria, a
 │   ├── WRITEBACK-PIPELINE.md     # Especificación del pipeline de ajustes de stock
 │   ├── REGISTRO-DIRECTORIO-PIPELINE.md # Especificación del registro de directorio
 │   ├── PLAN-ZELLE-LISTENER.md    # Especificación del listener de Zelle con MS Graph
-│   └── CREDITOS.md               # Libro mayor de cuentas por cobrar (app independiente)
+│   ├── CREDITOS.md               # Libro mayor de cuentas por cobrar (app independiente)
+│   ├── INVOICE-IMPORT.md         # Flujo de importación de facturas de proveedor
+│   ├── SUPPLIER-INVOICE-REVIEW.md # Reglas de revisión y emparejamiento de facturas
+│   ├── INVOICE-WRITEBACK-ORIGIN.md # Consulta de origen de compras para el writeback
+│   ├── INVOICE-MATCHING-WEB-ROLLOUT.md # Evidencia del despliegue web
+│   └── SECURITY-ANON-READS.md    # Despliegue del endurecimiento de lecturas anónimas
 ├── public/                       # Activos de la PWA (manifiesto, service worker, iconos)
 ├── supabase/
-│   ├── migrations/               # Cadena de migraciones PostgreSQL (001–043)
-│   └── functions/                # Edge Functions (send-push, detect-anomalies)
+│   ├── migrations/               # Cadena de migraciones PostgreSQL (78 archivos; 001–043 y luego con timestamp)
+│   ├── functions/                # Edge Functions (send-push, detect-anomalies, facturas y búsqueda semántica)
+│   └── tests/                    # Pruebas SQL (PGlite) de RPCs, vistas y hardening
 ├── vercel.json                   # Reglas de reescritura y cabeceras de seguridad HTTP
 └── security_best_practices_report.md # Reporte de auditoría de seguridad integral
 ```
@@ -223,6 +234,7 @@ App (El Serrucho Go)                Supabase (Cola en PostgreSQL)          Backe
 3. **Pedidos de Clientes (`pedidos_app_items`):** Emite notas de entrega directo a `TPedidos.dat` para que los cajeros facturen sin reescribir líneas manualmente.
 4. **Directorio (`registro_clientes_app` / `registro_proveedores_app`):** Registra clientes y proveedores en `TClientes.Dat` y `TProveedores.Dat`.
 5. **Alertas de Pagos Zelle (`pagos_zelle`):** Monitorea notificaciones bancarias vía Microsoft Graph API disparando avisos push y sonidos en tiempo real.
+6. **Facturas de Proveedor (`factura_revision_*`):** Las facturas se leen, se emparejan y se revisan, y luego se materializan en un borrador de compra editable. Las compras conservan una referencia de origen para el writeback (`docs/INVOICE-WRITEBACK-ORIGIN.md`). La emisión de compras importadas sigue bloqueada hasta una aprobación aparte.
 
 ---
 
@@ -232,7 +244,7 @@ App (El Serrucho Go)                Supabase (Cola en PostgreSQL)          Backe
 
 - Node.js (versión LTS recomendada)
 - Aplicación móvil Expo Go (dispositivo físico) o emulador Android / iOS
-- Proyecto de Supabase con las migraciones 001–043 aplicadas
+- Proyecto de Supabase con todas las migraciones de `supabase/migrations` aplicadas (el conjunto de endurecimiento de lecturas anónimas es opcional, ver `docs/SECURITY-ANON-READS.md`)
 - Servidor MCP Engram para trazabilidad de memoria asistida por IA
 
 ### Variables de Entorno
@@ -272,7 +284,10 @@ npm start
 | `npm run build:apk` | Compilación previa en la nube con EAS para Android |
 | `npm run typecheck` | Comprobación estricta de tipos de TypeScript (`tsc --noEmit`) |
 | `npm run lint` | Análisis de calidad de código con ESLint |
-| `npm test` | Suite de pruebas Jest (8 suites, 46 tests unitarios) |
+| `npm test` | Suite unitaria Jest (seguridad, demo, PDFs, reintentos, rate limit, emparejamiento de facturas, bump de versión) |
+| `npm run test:ui` | Pruebas de componentes con la config Jest de UI |
+| `npm run test:sql` | Pruebas SQL de migraciones y RPCs (PGlite) |
+| `npm run bump` / `bump:patch` / `bump:minor` | Sube la versión de la app de forma consistente entre archivos |
 
 ---
 
@@ -291,7 +306,14 @@ npm start
 
 ## Historial de Versiones (Changelog)
 
-### v2.6 (Actual)
+### Web 1.2.x (Actual, última 1.2.16)
+- **Importación de Facturas de Proveedor**: flujo guiado de tres pasos con captura por foto/PDF, lectura multimodal, elecciones seguras de producto, selectores compartidos de inventario y proveedores, y borrador de compra editable.
+- **Motor de Emparejamiento**: alias de proveedor aprendidos de las revisiones, evidencia con procedencia, códigos de proveedor en descripciones, búsqueda por `referencia`, Edge Function semántica y corpus de evaluación.
+- **Descuentos de Costo**: descuentos por ítem, generales y en cascada en compras; descuentos porcentuales de factura antes del IVA.
+- **Seguridad**: migraciones por fases de endurecimiento de lecturas anónimas (no aplicadas), Realtime y lecturas demo condicionados a sesión, RPCs de búsqueda con permisos del invocador.
+- **Correcciones**: permiso de notificaciones del navegador solo bajo pedido explícito, espejos locales de órdenes deduplicados, nombres de creador resueltos en el historial.
+
+### v2.6
 - **Modo Demo para Reclutadores**: Acceso en 1 clic desde la pantalla de login con datos simulados en memoria, gráficas interactivas, catálogo virtual de más de 8.000 ítems y aislamiento de red zero-trust.
 - **Auditoría de Seguridad Integral con TDD**: Mitigación de XSS en PDFs (`escHtml`), prevención de path traversal en storage (`sanitizeStorageFileName`), validación de esquemas seguros de URL (`safeUrl.ts`), limitación de intentos de login por fuerza bruta (`rateLimit.ts`), y cabeceras HTTP estrictas (`X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, HSTS).
 - **Suite de Pruebas Ampliada**: 8 suites de prueba Jest con 46 tests unitarios pasando exitosamente.
