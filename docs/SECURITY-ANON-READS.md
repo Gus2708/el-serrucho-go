@@ -54,6 +54,7 @@ A screen that turns **empty without an error** usually means a missing policy fo
 | P2 | `ventas`, `ventas_detalle`, all `vw_*`, `get_top_productos` | P1; `app.py` status and bot `ventas_detalle` readers on service key; app build (web and APK) deployed; pre-check reviewed | Ventas, Home KPIs, Reportes |
 | P3 | `productos`, `tazas`, product views | P2; bot (including the **live** n8n workflows and Vercel `/api/rag` with auth) and every widget reader switched and verified | Bot answers, widget rates, Inventario |
 | P4 | `comandos_remotos` for anon (read, insert, update) | P3; nothing uses the anon key on this table; `SUPABASE_SERVICE_KEY` set on PC PRINCIPAL | Sync button from the app, listener picks up the command, "reset" of a stuck sync |
+| P5 | `SECURITY DEFINER` helpers for anon and authenticated: `popularidad_productos`, `refrescar_popularidad*`, `maxcam_equivalentes`, `corpnorte_equivalentes`, `marcar_manual_desde`, `reactivar_sesiones_manuales_vencidas` | P1-P4; bot and Maxcam/Corpnorte listeners on the service key | Bot product answers (popularity ranking), Maxcam/Corpnorte equivalent suggestions |
 
 Older APKs still installed keep working while the user is logged in. They lose only anonymous reads.
 
@@ -77,6 +78,7 @@ stops returning those columns to `anon` at P2, not at P3.
 
 ### Not covered by these phases
 
-- `SECURITY DEFINER` functions that `anon` can still execute bypass RLS. The P3 header has a query that
-  lists them. `*_equivalentes` objects live in the Hybrid-on-cloud SQL, not in this repository.
+- `SECURITY DEFINER` functions outside the P5 list. The P3 header has a query that lists every one
+  `anon` can still execute; the session helpers (`is_active_employee`, `validate_session`, `sync_session`,
+  `is_admin`, `can_user_make_pedidos`) stay executable on purpose because the signed-in app calls them.
 - Other public tables not named above.

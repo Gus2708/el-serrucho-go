@@ -12,6 +12,19 @@ const EMPLOYEE = '11111111-1111-4111-8111-111111111111';
 const INACTIVE = '22222222-2222-4222-8222-222222222222';
 const TABLES = ['productos', 'ventas', 'ventas_detalle', 'clientes', 'tazas', 'comandos_remotos'];
 const MIGRATIONS_DIR = join(__dirname, '..', 'migrations');
+// Live SECURITY DEFINER functions anon could execute (user query 2026-11-28); callers use the service key.
+const P5_FUNCTIONS = [
+  'popularidad_productos(p_codigos text[])',
+  'refrescar_popularidad()',
+  'refrescar_popularidad_reciente()',
+  'marcar_manual_desde()',
+  'reactivar_sesiones_manuales_vencidas()',
+  'maxcam_equivalentes(p_texto text, p_limite integer, p_umbral double precision)',
+  'corpnorte_equivalentes(p_texto text, p_limite integer, p_umbral double precision)',
+];
+const P5_CALLS = ["popularidad_productos('{}')", 'refrescar_popularidad()', 'refrescar_popularidad_reciente()',
+  'marcar_manual_desde()', 'reactivar_sesiones_manuales_vencidas()', "maxcam_equivalentes('x', 1, 0.5)",
+  "corpnorte_equivalentes('x', 1, 0.5)"];
 
 function migration(phase: string): string {
   const matches = readdirSync(MIGRATIONS_DIR).filter(name => name.includes(`_anon_hardening_${phase}_`));
@@ -61,6 +74,8 @@ create function public.get_products_for_anomaly_check() returns bigint language 
   'select count(*) from public.productos';
 create function public.get_top_productos(days_ago int) returns bigint language sql as
   'select count(*) from public.ventas_detalle';
+${P5_FUNCTIONS.map(fn => `create function public.${fn} returns bigint language sql security definer as
+  'select count(*) from public.productos';`).join('\n')}
 `;
 
 let db: PGlite;
@@ -76,7 +91,7 @@ async function count(relation: string): Promise<number> {
   return rows[0].n;
 }
 
-async function apply(phase: 'p1' | 'p2' | 'p3' | 'p4'): Promise<void> {
+async function apply(phase: 'p1' | 'p2' | 'p3' | 'p4' | 'p5'): Promise<void> {
   await as('owner');
   await db.exec(`set anon_hardening.confirm = '${phase.toUpperCase()}'`);
   await db.exec('select set_config(\'anon_hardening.views\', anon_hardening.views_without_invoker(), false)');
@@ -113,7 +128,7 @@ beforeEach(async () => {
 });
 afterEach(async () => { await db.close(); });
 
-it.each(['p1', 'p2', 'p3', 'p4'])('%s refuses to run unconfirmed and changes nothing', async phase => {
+it.each(['p1', 'p2', 'p3', 'p4', 'p5'])('%s refuses to run unconfirmed and changes nothing', async phase => {
   const before = await securityState();
   await expect(db.exec(migration(phase))).rejects.toThrow('not confirmed');
   expect(await securityState()).toEqual(before);
@@ -199,13 +214,34 @@ it('P4 leaves comandos_remotos to active employees and the server', async () => 
   expect((await mark('completado')).affectedRows).toBe(1);
 });
 
+it('P5 leaves the SECURITY DEFINER helpers to the server only', async () => {
+  await apply('p5');
+  for (const role of ['anon', 'authenticated'] as const) {
+    await as(role, EMPLOYEE);
+    for (const call of P5_CALLS) {
+      await expect(db.query(`select public.${call}`)).rejects.toThrow('permission denied');
+    }
+  }
+  await as('service_role');
+  for (const call of P5_CALLS) await db.query(`select public.${call}`);
+  await as('authenticated', EMPLOYEE);
+  await db.query('select public.is_active_employee()');
+});
+
+it('P5 skips functions that do not exist instead of failing', async () => {
+  await db.exec('drop function public.marcar_manual_desde()');
+  await apply('p5');
+  await as('anon');
+  await expect(db.query('select public.refrescar_popularidad()')).rejects.toThrow('permission denied');
+});
+
 it('each phase rolls back to the exact previous state, in reverse order', async () => {
   const states = [await securityState()];
-  for (const phase of ['p1', 'p2', 'p3', 'p4'] as const) {
+  for (const phase of ['p1', 'p2', 'p3', 'p4', 'p5'] as const) {
     await apply(phase);
     states.push(await securityState());
   }
-  for (let index = 4; index >= 1; index--) {
+  for (let index = 5; index >= 1; index--) {
     await as('owner');
     await db.query(`select anon_hardening.restore('P${index}')`);
     expect(await securityState()).toEqual(states[index - 1]);
