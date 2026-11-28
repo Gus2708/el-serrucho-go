@@ -6,6 +6,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { scaleFont } from '../theme/responsive';
 import { useTheme } from '../theme/ThemeContext';
 import { supabase } from '../lib/supabase';
+import { subscribeWithSession } from '../demo/subscribeWithSession';
 import { notify } from '../lib/notify';
 import { useComprasHistory, CompraConItems, fetchCompraItemsForEdit } from '../hooks/useComprasHistory';
 import { useCompra } from '../hooks/useCompra';
@@ -51,16 +52,14 @@ export default function ComprasHistorialView({ onEditRetry }: ComprasHistorialVi
 
   // Realtime: refresca el historial cuando el backend actualiza el estado de una compra.
   useEffect(() => {
-    const channel = supabase
-      .channel('compras-history-changes')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'compras_app' }, () => {
-        queryClient.refetchQueries({ queryKey: ['compras-history'], type: 'all' });
-      })
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
+    return subscribeWithSession(() => {
+      return supabase
+        .channel('compras-history-changes')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'compras_app' }, () => {
+          queryClient.refetchQueries({ queryKey: ['compras-history'], type: 'all' });
+        })
+        .subscribe();
+    });
   }, [queryClient]);
 
   const onRefresh = useCallback(async () => {

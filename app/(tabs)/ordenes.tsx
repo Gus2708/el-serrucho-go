@@ -35,6 +35,7 @@ import { useOrdenesHistory, BackendResumen } from '../../src/hooks/useOrdenesHis
 import { useUserRole, isPrivilegedRole, canMakePedidos } from '../../src/hooks/useUserRole';
 import { usePedido } from '../../src/hooks/usePedido';
 import { supabase } from '../../src/lib/supabase';
+import { subscribeWithSession } from '../../src/demo/subscribeWithSession';
 import { buildPdfHtml, buildPresupuestoPdfHtml, printHtml, getPresupuestoFilename } from '../../src/utils/pdfGenerator';
 import { resolverOrigenLocal } from '../../src/utils/ordenOrigen';
 import { getSafeUrlOrNull } from '../../src/utils/safeUrl';
@@ -660,27 +661,24 @@ function HistorialView({
 
   // Realtime subscription to refresh all lists automatically
   useEffect(() => {
-    console.log('Suscrito a cambios en historial unificado (Realtime)');
-    
-    const channel = supabase
-      .channel('historial-all-changes-sync')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'presupuestos' }, () => {
-        queryClient.refetchQueries({ queryKey: ['presupuestos-history'], type: 'all' });
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'ordenes_cambio' }, () => {
-        queryClient.refetchQueries({ queryKey: ['ordenes-history'], type: 'all' });
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'compras_app' }, () => {
-        queryClient.refetchQueries({ queryKey: ['compras-history'], type: 'all' });
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'pedidos_app' }, () => {
-        queryClient.refetchQueries({ queryKey: ['pedidos-history'], type: 'all' });
-      })
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
+    return subscribeWithSession(() => {
+      console.log('Suscrito a cambios en historial unificado (Realtime)');
+      return supabase
+        .channel('historial-all-changes-sync')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'presupuestos' }, () => {
+          queryClient.refetchQueries({ queryKey: ['presupuestos-history'], type: 'all' });
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'ordenes_cambio' }, () => {
+          queryClient.refetchQueries({ queryKey: ['ordenes-history'], type: 'all' });
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'compras_app' }, () => {
+          queryClient.refetchQueries({ queryKey: ['compras-history'], type: 'all' });
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'pedidos_app' }, () => {
+          queryClient.refetchQueries({ queryKey: ['pedidos-history'], type: 'all' });
+        })
+        .subscribe();
+    });
   }, [queryClient]);
   
   const { data: ordenes = [], isLoading: isLoadingOrdenes, refetch: refetchOrdenes } = useOrdenesHistory();

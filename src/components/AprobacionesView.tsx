@@ -18,6 +18,7 @@ import { scaleFont } from '../theme/responsive';
 import { useTheme } from '../theme/ThemeContext';
 import { notify, confirm } from '../lib/notify';
 import { supabase } from '../lib/supabase';
+import { subscribeWithSession } from '../demo/subscribeWithSession';
 import { useAprobaciones, useAprobarOrden, useRechazarOrden } from '../hooks/useAprobaciones';
 import { OrdenConItems } from '../hooks/useOrdenesHistory';
 import { OrdenCambioDetailModal } from './OrdenCambioDetailModal';
@@ -38,15 +39,14 @@ export default function AprobacionesView(): React.JSX.Element {
 
   // Realtime: refresca cuando cambia una orden (empleado emite / se resuelve).
   useEffect(() => {
-    const channel = supabase
-      .channel('aprobaciones-sync')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'ordenes_cambio' }, () => {
-        queryClient.invalidateQueries({ queryKey: ['aprobaciones-pendientes'] });
-      })
-      .subscribe();
-    return () => {
-      supabase.removeChannel(channel);
-    };
+    return subscribeWithSession(() => {
+      return supabase
+        .channel('aprobaciones-sync')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'ordenes_cambio' }, () => {
+          queryClient.invalidateQueries({ queryKey: ['aprobaciones-pendientes'] });
+        })
+        .subscribe();
+    });
   }, [queryClient]);
 
   const onRefresh = useCallback(async () => {

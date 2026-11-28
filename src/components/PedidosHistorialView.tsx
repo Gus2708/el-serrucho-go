@@ -15,6 +15,7 @@ import { scaleFont } from '../theme/responsive';
 import { useTheme } from '../theme/ThemeContext';
 import { spring, timing, staggerDelay } from '../theme/motion';
 import { supabase } from '../lib/supabase';
+import { subscribeWithSession } from '../demo/subscribeWithSession';
 import { notify } from '../lib/notify';
 import { usePedidosHistory, PedidoConItems, fetchPedidoItemsForEdit } from '../hooks/usePedidosHistory';
 import { usePedido } from '../hooks/usePedido';
@@ -60,16 +61,14 @@ export default function PedidosHistorialView({ onEditRetry }: PedidosHistorialVi
 
   // Realtime: refresca el historial cuando el backend actualiza el estado de un pedido.
   useEffect(() => {
-    const channel = supabase
-      .channel('pedidos-history-changes')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'pedidos_app' }, () => {
-        queryClient.refetchQueries({ queryKey: ['pedidos-history'], type: 'all' });
-      })
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
+    return subscribeWithSession(() => {
+      return supabase
+        .channel('pedidos-history-changes')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'pedidos_app' }, () => {
+          queryClient.refetchQueries({ queryKey: ['pedidos-history'], type: 'all' });
+        })
+        .subscribe();
+    });
   }, [queryClient]);
 
   const onRefresh = useCallback(async () => {

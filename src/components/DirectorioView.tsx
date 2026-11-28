@@ -17,6 +17,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { pressScale } from '../theme/motion';
 import { PressableScale } from './PressableScale';
 import { supabase } from '../lib/supabase';
+import { subscribeWithSession } from '../demo/subscribeWithSession';
 import { useUserRole, isPrivilegedRole } from '../hooks/useUserRole';
 import {
   useRegistrosDirectorio,
@@ -61,25 +62,23 @@ export default function DirectorioView(): React.JSX.Element {
 
   // Realtime: refrescar la cola o tablas al cambiar registros o clientes/proveedores
   useEffect(() => {
-    const channel = supabase
-      .channel('directorio-realtime-all')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'registro_clientes_app' }, () => {
-        queryClient.invalidateQueries({ queryKey: ['registros', 'cliente'] });
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'registro_proveedores_app' }, () => {
-        queryClient.invalidateQueries({ queryKey: ['registros', 'proveedor'] });
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'clientes' }, () => {
-        queryClient.invalidateQueries({ queryKey: ['registros', 'cliente'] });
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'proveedores' }, () => {
-        queryClient.invalidateQueries({ queryKey: ['registros', 'proveedor'] });
-      })
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
+    return subscribeWithSession(() => {
+      return supabase
+        .channel('directorio-realtime-all')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'registro_clientes_app' }, () => {
+          queryClient.invalidateQueries({ queryKey: ['registros', 'cliente'] });
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'registro_proveedores_app' }, () => {
+          queryClient.invalidateQueries({ queryKey: ['registros', 'proveedor'] });
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'clientes' }, () => {
+          queryClient.invalidateQueries({ queryKey: ['registros', 'cliente'] });
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'proveedores' }, () => {
+          queryClient.invalidateQueries({ queryKey: ['registros', 'proveedor'] });
+        })
+        .subscribe();
+    });
   }, [queryClient]);
 
   const { data: registros = [], isLoading, refetch } = useRegistrosDirectorio(subTab, debouncedSearch);

@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
+import { subscribeWithSession } from '../demo/subscribeWithSession';
 import { isDemoActive } from '../demo/useDemoStore';
 import { getDemoOrdenItems } from '../demo/demoData';
 
@@ -36,24 +37,22 @@ export function useOrdenCambioDetalle(ordenId: number | null) {
   // Realtime subscription: refresca el detalle y el historial cuando el
   // backend local reporta avance en ordenes_cambio_items.
   useEffect(() => {
-    if (!ordenId || isDemoActive()) return;
+    if (!ordenId) return;
 
-    const channel = supabase
-      .channel(`orden-items-${ordenId}`)
-      .on('postgres_changes', {
-        event:  '*',
-        schema: 'public',
-        table:  'ordenes_cambio_items',
-        filter: `orden_id=eq.${ordenId}`,
-      }, () => {
-        queryClient.invalidateQueries({ queryKey: ['orden-cambio-detalle', ordenId] });
-        queryClient.invalidateQueries({ queryKey: ['ordenes-history'] });
-      })
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
+    return subscribeWithSession(() => {
+      return supabase
+        .channel(`orden-items-${ordenId}`)
+        .on('postgres_changes', {
+          event:  '*',
+          schema: 'public',
+          table:  'ordenes_cambio_items',
+          filter: `orden_id=eq.${ordenId}`,
+        }, () => {
+          queryClient.invalidateQueries({ queryKey: ['orden-cambio-detalle', ordenId] });
+          queryClient.invalidateQueries({ queryKey: ['ordenes-history'] });
+        })
+        .subscribe();
+    });
   }, [ordenId, queryClient]);
 
   return useQuery({

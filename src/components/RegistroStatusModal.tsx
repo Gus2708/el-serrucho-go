@@ -11,6 +11,7 @@ import {
 import { Feather } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeContext';
 import { supabase } from '../lib/supabase';
+import { subscribeWithSession } from '../demo/subscribeWithSession';
 import { PressableScale } from './PressableScale';
 
 export interface RegisteredData {
@@ -93,28 +94,30 @@ export default function RegistroStatusModal({
     fetchCurrentStatus();
 
     // Setup Realtime subscription
-    const channel = supabase
-      .channel(`status-${tabla}-${registroId}`)
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: tabla,
-          filter: `id=eq.${registroId}`,
-        },
-        (payload: any) => {
-          if (!isMounted) return;
-          const newRow = payload.new;
-          if (newRow) {
-            setStatus((newRow.backend_status as BackendStatus) || 'pendiente');
-            setResultado(newRow.backend_resultado || null);
-            const code = newRow[colCodigo];
-            if (code) setCodigoHybrid(code);
+    const closeChannel = subscribeWithSession(() => {
+      return supabase
+        .channel(`status-${tabla}-${registroId}`)
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: tabla,
+            filter: `id=eq.${registroId}`,
+          },
+          (payload: any) => {
+            if (!isMounted) return;
+            const newRow = payload.new;
+            if (newRow) {
+              setStatus((newRow.backend_status as BackendStatus) || 'pendiente');
+              setResultado(newRow.backend_resultado || null);
+              const code = newRow[colCodigo];
+              if (code) setCodigoHybrid(code);
+            }
           }
-        }
-      )
-      .subscribe();
+        )
+        .subscribe();
+    });
 
     // Fallback polling every 2.5s
     const interval = setInterval(() => {
@@ -124,7 +127,7 @@ export default function RegistroStatusModal({
     return () => {
       isMounted = false;
       clearInterval(interval);
-      supabase.removeChannel(channel);
+      closeChannel();
     };
   }, [visible, registroId, tabla, colCodigo]);
 

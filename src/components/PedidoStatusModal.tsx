@@ -11,6 +11,7 @@ import {
 import { Feather } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeContext';
 import { supabase } from '../lib/supabase';
+import { subscribeWithSession } from '../demo/subscribeWithSession';
 import { notify } from '../lib/notify';
 import { PressableScale } from './PressableScale';
 
@@ -104,45 +105,47 @@ export default function PedidoStatusModal({
     fetchCurrentStatus();
 
     // Realtime listener
-    const channel = supabase
-      .channel(`status-pedidos_app-${pedidoId}`)
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'pedidos_app',
-          filter: `id=eq.${pedidoId}`,
-        },
-        (payload: any) => {
-          if (!isMounted) return;
-          const newRow = payload.new;
-          if (newRow) {
-            const currentStatus = (newRow.backend_status as BackendStatus) || 'pendiente';
-            setStatus(currentStatus);
-            setResultado(newRow.backend_resultado || null);
-            if (newRow.documento_hybrid) setDocumentoHybrid(newRow.documento_hybrid);
-            if (newRow.cliente_nombre) setClienteNombre(newRow.cliente_nombre);
+    const closeChannel = subscribeWithSession(() => {
+      return supabase
+        .channel(`status-pedidos_app-${pedidoId}`)
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'pedidos_app',
+            filter: `id=eq.${pedidoId}`,
+          },
+          (payload: any) => {
+            if (!isMounted) return;
+            const newRow = payload.new;
+            if (newRow) {
+              const currentStatus = (newRow.backend_status as BackendStatus) || 'pendiente';
+              setStatus(currentStatus);
+              setResultado(newRow.backend_resultado || null);
+              if (newRow.documento_hybrid) setDocumentoHybrid(newRow.documento_hybrid);
+              if (newRow.cliente_nombre) setClienteNombre(newRow.cliente_nombre);
 
-            if (currentStatus === 'completado' && !notifiedRef.current['completado']) {
-              notifiedRef.current['completado'] = true;
-              notify(
-                '¡Pedido en caja!',
-                `PED-${String(pedidoId).padStart(4, '0')} ${
-                  newRow.documento_hybrid ? `(Doc N° ${newRow.documento_hybrid})` : ''
-                } listo para facturar.`
-              );
-            } else if (currentStatus === 'error' && !notifiedRef.current['error']) {
-              notifiedRef.current['error'] = true;
-              notify(
-                'Error en pedido',
-                newRow.backend_resultado || 'No se pudo dar de alta el pedido en Hybrid POS.'
-              );
+              if (currentStatus === 'completado' && !notifiedRef.current['completado']) {
+                notifiedRef.current['completado'] = true;
+                notify(
+                  '¡Pedido en caja!',
+                  `PED-${String(pedidoId).padStart(4, '0')} ${
+                    newRow.documento_hybrid ? `(Doc N° ${newRow.documento_hybrid})` : ''
+                  } listo para facturar.`
+                );
+              } else if (currentStatus === 'error' && !notifiedRef.current['error']) {
+                notifiedRef.current['error'] = true;
+                notify(
+                  'Error en pedido',
+                  newRow.backend_resultado || 'No se pudo dar de alta el pedido en Hybrid POS.'
+                );
+              }
             }
           }
-        }
-      )
-      .subscribe();
+        )
+        .subscribe();
+    });
 
     // Fallback polling every 2.5s
     const interval = setInterval(() => {
@@ -152,7 +155,7 @@ export default function PedidoStatusModal({
     return () => {
       isMounted = false;
       clearInterval(interval);
-      supabase.removeChannel(channel);
+      closeChannel();
     };
   }, [visible, pedidoId]);
 

@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
+import { subscribeWithSession } from '../demo/subscribeWithSession';
 import { isDemoActive } from '../demo/useDemoStore';
 
 export interface FallaNegocio {
@@ -67,18 +68,14 @@ export function useFallas() {
 
   // Realtime subscription
   useEffect(() => {
-    if (isDemoActive()) return;
-
-    const channel = supabase
-      .channel('fallas-sync')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'fallas_negocio' }, () => {
-        queryClient.invalidateQueries({ queryKey: ['fallas-negocio'] });
-      })
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
+    return subscribeWithSession(() => {
+      return supabase
+        .channel('fallas-sync')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'fallas_negocio' }, () => {
+          queryClient.invalidateQueries({ queryKey: ['fallas-negocio'] });
+        })
+        .subscribe();
+    });
   }, [queryClient]);
 
   const addFallaMutation = useMutation({
