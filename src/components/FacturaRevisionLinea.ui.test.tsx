@@ -316,18 +316,16 @@ describe('partial catalog without candidates', () => {
 });
 
 describe('quantity and cost in the detail', () => {
-  it('shows the document quantity and unit cost without opening anything', () => {
+  it('shows the document quantity and unit cost without opening anything, each under a short persistent label', () => {
     draw(props(undefined));
-    const lectura = [screen.getByTestId(`${ID}-lectura`).props.children].flat().join('');
-    expect(lectura).toBe('Leído de la factura: cantidad 1 · costo unitario $22.00');
+    expect(textos(`${ID}-lectura`)).toEqual(['Cantidad', '1 UND', 'Costo factura', '$22.00']);
   });
 
   it('hides the cost for a document that is not confirmed USD', () => {
     draw(props(undefined, { esUsd: false, moneda: 'VES' }));
-    const lectura = [screen.getByTestId(`${ID}-lectura`).props.children].flat().join('');
-    expect(lectura).toContain('cantidad 1');
-    expect(lectura).toContain('Importe oculto: moneda VES sin conversión aprobada a USD');
-    expect(lectura).not.toContain('22');
+    expect(textos(`${ID}-lectura`)).toEqual(['Cantidad', '1 UND']);
+    expect(textos(`${ID}-pvp-oculto`)).toEqual(['Importe oculto: moneda VES sin conversión aprobada a USD']);
+    expect(textos(`${ID}-precio`).join(' ')).not.toContain('22');
   });
 
   it('opens the correction fields from the affordance', () => {
@@ -483,20 +481,30 @@ describe('detected cost next to the selling price (S2)', () => {
   const calculo = (over: Partial<CalculoLinea>): CalculoLinea => ({ lineaId: 'linea-7', costoNetoUnitarioStock: '22.00', ...over } as CalculoLinea);
   const precio = () => within(screen.getByTestId(`${ID}-precio`));
 
-  it('shows the printed quantity and unit cost inside the selling-price section, once', () => {
+  it('shows the printed cost once, as a read-only reference beside the labelled selling price', () => {
     draw(props(undefined, { calculo: calculo({}) }));
     expect(precio().getByTestId(`${ID}-lectura`)).toBeTruthy();
     expect(precio().getByTestId(`${ID}-pvp-valor`)).toBeTruthy();
+    expect(precio().getByText('Venta USD')).toBeTruthy();
+    expect(screen.getByTestId(`${ID}-pvp-valor`).props.accessibilityLabel).toBe('Precio de venta (USD)');
     expect(screen.queryByTestId(`${ID}-lectura-corregir`)).toBeNull();
-    expect(screen.queryAllByText(/costo unitario/)).toHaveLength(1);
+    expect(screen.queryAllByText('Costo factura')).toHaveLength(1);
+    expect(screen.queryAllByText('$22.00')).toHaveLength(1);
     expect(screen.queryByTestId(`${ID}-pvp-costo-neto`)).toBeNull();
   });
 
-  it('distinguishes the discounted ex-VAT cost per stock unit when it differs from the printed cost', () => {
+  it('distinguishes the discounted ex-VAT cost per stock unit when it differs, keeping the printed cost and the rules in Más opciones', () => {
     draw(props(undefined, { calculo: calculo({ costoNetoUnitarioStock: '1.6' }), tipoDocumento: 'nota_entrega' }));
-    expect(textos(`${ID}-pvp-costo-neto`)).toEqual(['Costo neto por unidad de inventario (sin IVA, con descuentos): $1.60']);
+    expect(textos(`${ID}-pvp-costo-neto`)).toEqual(['Costo neto / unidad', '$1.60']);
     expect(precio().getByTestId(`${ID}-pvp-costo-neto`)).toBeTruthy();
-    expect(textos(`${ID}-pvp-estado`)).toEqual(['Se usará el precio sugerido: $2.08. Escribe un precio para cambiarlo.']);
+    expect(textos(`${ID}-lectura`)).toContain('$22.00');
+    expect(screen.getByTestId(`${ID}-pvp-valor`).props.placeholder).toBe('$2.08');
+    expect(textos(`${ID}-pvp-valor-nota`)).toEqual(['Déjalo vacío para usar el precio sugerido.']);
+    // The applied suggestion is no action to take: its sentence moves to the existing disclosure.
+    expect(screen.queryByTestId(`${ID}-pvp-estado`)).toBeNull();
+    expect(screen.queryByTestId(`${ID}-pvp-detalle`)).toBeNull();
+    fireEvent.press(screen.getByTestId(`${ID}-mas`));
+    expect(textos(`${ID}-pvp-detalle`)).toEqual(['Se usará el precio sugerido: $2.08. Escribe un precio para cambiarlo.']);
   });
 
   it('hides every amount of the section while the currency is not confirmed USD', () => {
@@ -504,6 +512,8 @@ describe('detected cost next to the selling price (S2)', () => {
     expect(precio().getByTestId(`${ID}-pvp-oculto`)).toBeTruthy();
     expect(screen.queryByTestId(`${ID}-pvp-costo-neto`)).toBeNull();
     expect(textos(`${ID}-precio`).join(' ')).not.toMatch(/22|1[.]6/);
+    fireEvent.press(screen.getByTestId(`${ID}-mas`));
+    expect(screen.queryByTestId(`${ID}-pvp-detalle`)).toBeNull();
   });
 });
 
@@ -544,8 +554,13 @@ describe('existing product selling price (S6)', () => {
   it('writes the saved selling price of an existing product in the input, named as the current inventory price', () => {
     draw(props(undefined, { efectiva: confirmada(), calculo, tipoDocumento: 'factura', precioVenta: '18', precioCatalogo: { estado: 'listo', valor: '18' } }));
     expect(valor()).toBe('18');
-    expect(textos(`${ID}-pvp-estado`)).toEqual(['Precio actual del inventario (IVA incluido): $18.00']);
+    expect(textos(`${ID}-pvp-valor-nota`)).toEqual(['Precio con IVA incluido.']);
+    // A normal applied price repeats nothing next to the input; its source stays in Más opciones.
+    expect(screen.queryByTestId(`${ID}-pvp-estado`)).toBeNull();
+    expect(screen.queryAllByText(/18/)).toHaveLength(0);
     expect(screen.queryByTestId(`${ID}-pvp-usar-actual`)).toBeNull();
+    fireEvent.press(screen.getByTestId(`${ID}-mas`));
+    expect(textos(`${ID}-pvp-detalle`)).toEqual(['Precio actual del inventario (IVA incluido): $18.00']);
   });
 
   it('shows the current price of a saved product without a price as not applied, and applies it only on request', () => {
@@ -555,26 +570,32 @@ describe('existing product selling price (S6)', () => {
     expect(valor()).toBe('');
     expect(screen.getByTestId(`${ID}-pvp-valor`).props.placeholder).toBe('$25.00');
     expect(textos(`${ID}-pvp-estado`)).toEqual(['Precio actual del inventario sin aplicar: $25.00. Úsalo o escribe otro precio antes de confirmar.']);
+    expect(textos(`${ID}-pvp-usar-actual`)).toEqual(['Usar precio actual ($25.00)']);
     expect(p.onEditar).not.toHaveBeenCalled();
     expect(p.onUsarPrecioActual).not.toHaveBeenCalled();
     fireEvent.press(screen.getByTestId(`${ID}-pvp-usar-actual`));
     expect(p.onUsarPrecioActual).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps a typed price and offers the current one beside it', () => {
+  it('keeps a typed price and offers the current one beside it, naming its amount on the action only', () => {
     const p = props(undefined, { efectiva: confirmada(), calculo, precioVenta: '20', precioCatalogo: { estado: 'listo', valor: '18' } });
     draw(p);
     expect(valor()).toBe('20');
-    expect(textos(`${ID}-pvp-estado`)).toEqual(['Se usará tu precio: $20.00. Precio actual del inventario: $18.00.']);
+    expect(screen.queryByTestId(`${ID}-pvp-estado`)).toBeNull();
+    expect(textos(`${ID}-pvp-usar-actual`)).toEqual(['Usar precio actual ($18.00)']);
     fireEvent.press(screen.getByTestId(`${ID}-pvp-usar-actual`));
     expect(p.onUsarPrecioActual).toHaveBeenCalledTimes(1);
+    fireEvent.press(screen.getByTestId(`${ID}-mas`));
+    expect(textos(`${ID}-pvp-detalle`)).toEqual(['Se usará tu precio: $20.00. Precio actual del inventario: $18.00.']);
   });
 
   it('never proposes the cost markup for an existing product, while reading or when the price is unavailable', () => {
     const view = draw(props(undefined, { efectiva: confirmada(), calculo, tipoDocumento: 'factura', precioCatalogo: { estado: 'cargando' } }));
     expect(valor()).toBe('');
     expect(screen.getByTestId(`${ID}-pvp-valor`).props.placeholder).toBe('Escribe el precio de venta');
-    expect(textos(`${ID}-pvp-estado`)).toEqual(['Leyendo el precio actual del inventario…']);
+    expect(screen.queryByTestId(`${ID}-pvp-estado`)).toBeNull();
+    fireEvent.press(screen.getByTestId(`${ID}-mas`));
+    expect(textos(`${ID}-pvp-detalle`)).toEqual(['Leyendo el precio actual del inventario…']);
     view.rerender(<ThemeProvider><FacturaRevisionLinea {...props(undefined, { efectiva: confirmada(), calculo, tipoDocumento: 'factura', precioCatalogo: { estado: 'no_disponible' } })} /></ThemeProvider>);
     expect(textos(`${ID}-pvp-estado`)).toEqual(['No se pudo leer el precio actual del inventario: escribe el precio de venta.']);
     expect(JSON.stringify(screen.toJSON())).not.toMatch(/sugerido|33\.06/);
@@ -585,6 +606,9 @@ describe('existing product selling price (S6)', () => {
     expect(screen.queryByTestId(`${ID}-pvp-valor`)).toBeNull();
     expect(screen.queryByTestId(`${ID}-pvp-usar-actual`)).toBeNull();
     expect(textos(`${ID}-precio`).join(' ')).not.toMatch(/25/);
+    fireEvent.press(screen.getByTestId(`${ID}-mas`));
+    expect(screen.queryByTestId(`${ID}-pvp-detalle`)).toBeNull();
+    expect(textos(`${ID}-detalle`).join(' ')).not.toMatch(/25/);
   });
 });
 
@@ -624,6 +648,21 @@ describe('editing an existing product price (NEW-V1)', () => {
     expect(screen.getByTestId(`${ID}-pvp-valor`).props.placeholder).toBe('$362.00');
     fireEvent.changeText(screen.getByTestId(`${ID}-pvp-valor`), '375');
     expect(p.onEditar).toHaveBeenLastCalledWith({ tipo: 'precio_venta', lineaId: 'linea-7', valor: '375' });
+  });
+
+  it('stores each intermediate keystroke as typed after clearing: 3, 37, 375, never the catalog price', () => {
+    const p = props(undefined, { efectiva: confirmada(), calculo, precioVenta: null, precioCatalogo: catalogo });
+    const view = draw(p);
+    expect(screen.getByTestId(`${ID}-pvp-valor`).props.value).toBe('');
+    for (const texto of ['3', '37', '375']) {
+      fireEvent.changeText(screen.getByTestId(`${ID}-pvp-valor`), texto);
+      expect(p.onEditar).toHaveBeenLastCalledWith({ tipo: 'precio_venta', lineaId: 'linea-7', valor: texto });
+      // The parent stores the valid text; the controlled field then shows exactly that text.
+      view.rerender(<ThemeProvider><FacturaRevisionLinea {...props(undefined, { ...p, precioVenta: texto })} /></ThemeProvider>);
+      expect(screen.getByTestId(`${ID}-pvp-valor`).props.value).toBe(texto);
+    }
+    expect(p.onEditar).toHaveBeenCalledTimes(3);
+    expect(p.onBorradorPrecio).toHaveBeenLastCalledWith('linea-7', null);
   });
 });
 

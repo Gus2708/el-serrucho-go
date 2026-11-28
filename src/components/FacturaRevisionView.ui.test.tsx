@@ -129,7 +129,7 @@ const ETAPAS: readonly EtapaRevision[] = ['productos', 'compra'];
 const CAMPOS_CABECERA_EXTRA = ['numeroControl', 'subtotal', 'total'];
 const CAMPOS_LINEA_CORREGIBLES = /^(codigoProveedor|descripcion|cantidad|unidad|precioUnitario|total)-/;
 const EN_FILA_O_DETALLE_ABIERTO = /^(|decision|abrir|estado|codigo)$/;
-const EN_MAS_OPCIONES = /^(importe-final|base|costo-unitario|pagina|ocr|descuentos-.*|quitar|barras-(codigo|usar|estado))$/;
+const EN_MAS_OPCIONES = /^(importe-final|base|costo-unitario|pvp-detalle|pagina|ocr|descuentos-.*|quitar|barras-(codigo|usar|estado))$/;
 
 interface Ruta {
   etapa: EtapaRevision | null;
@@ -1010,6 +1010,7 @@ describe('no side effects beyond the review contract', () => {
 describe('PVP suggestion: document type, subdued placeholder, typed price (S18)', () => {
   const pvp = (n: number) => `revision-linea-${n}-pvp-valor`;
   const pvpEstado = (n: number) => `revision-linea-${n}-pvp-estado`;
+  const pvpDetalle = (n: number) => `revision-linea-${n}-pvp-detalle`;
   const placeholderOf = (id: string): string => byId(id).props.placeholder;
   const valueOf = (id: string): string => byId(id).props.value;
   const lastSaved = (repo: Mocks): GuardarRevisionInput => repo.guardarRevision.mock.calls[repo.guardarRevision.mock.calls.length - 1][0] as GuardarRevisionInput;
@@ -1068,7 +1069,8 @@ describe('PVP suggestion: document type, subdued placeholder, typed price (S18)'
     expect(placeholderOf(pvp(3))).toBe(para10);
     expect(placeholderOf(pvp(1))).toBe(para080);
     expect(valueOf(pvp(3))).toBe('');
-    expect(textOf(pvpEstado(3))).toContain(`Se usará el precio sugerido: ${para10}`);
+    expect(maybeId(pvpEstado(3))).toBeNull();
+    expect(textOf(pvpDetalle(3))).toContain(`Se usará el precio sugerido: ${para10}`);
   });
 
   it('switching the type back to "Sin definir" removes the suggestion again', async () => {
@@ -1099,7 +1101,8 @@ describe('PVP suggestion: document type, subdued placeholder, typed price (S18)'
     await pressId('revision-tipo-factura');
     await typeId(pvp(3), '20');
     expect(valueOf(pvp(3))).toBe('20');
-    expect(textOf(pvpEstado(3))).toContain('Se usará tu precio: $20.00');
+    expect(maybeId(pvpEstado(3))).toBeNull();
+    expect(textOf(pvpDetalle(3))).toContain('Se usará tu precio: $20.00');
     expect(isDisabled('revision-guardar')).toBe(false);
     await pressId('revision-guardar');
     const saved = lastSaved(repo).contenido;
@@ -1133,7 +1136,8 @@ describe('PVP suggestion: document type, subdued placeholder, typed price (S18)'
     await confirmEverything();
     await pressId('revision-tipo-factura');
     expect(valueOf(pvp(1))).toBe('12');
-    expect(textOf(pvpEstado(1))).toBe('Precio actual del inventario (IVA incluido): $12.00');
+    expect(maybeId(pvpEstado(1))).toBeNull();
+    expect(textOf(pvpDetalle(1))).toBe('Precio actual del inventario (IVA incluido): $12.00');
     await pressId('revision-guardar');
     const saved = lastSaved(repo).contenido;
     expect(saved.lineas.map(l => l.precioVenta)).toEqual(['12', '9.5', '4']);
@@ -1154,7 +1158,7 @@ describe('PVP suggestion: document type, subdued placeholder, typed price (S18)'
     expect(placeholderOf(pvp(3))).toBe('$30.16');
     await typeId(pvp(3), '');
     expect(valueOf(pvp(3))).toBe('');
-    expect(textOf(pvpEstado(3))).toContain('Se usará el precio sugerido: $30.16');
+    expect(textOf(pvpDetalle(3))).toContain('Se usará el precio sugerido: $30.16');
     await pressId('revision-guardar');
     expect(JSON.stringify(lastSaved(repo).contenido.lineas)).not.toContain('precioVenta');
   });
@@ -1165,7 +1169,7 @@ describe('PVP suggestion: document type, subdued placeholder, typed price (S18)'
     repo.leerExtracciones.mockResolvedValue([extraccionRow()]);
     await openView(repo);
     expect(valueOf(pvp(3))).toBe('20');
-    expect(textOf(pvpEstado(3))).toContain('Se usará tu precio: $20.00');
+    expect(textOf(pvpDetalle(3))).toContain('Se usará tu precio: $20.00');
     expect(placeholderOf(pvp(1))).toBe('$1.2064');
     expect(byId('revision-tipo-factura').props.accessibilityState.selected).toBe(true);
     expect(textOf('revision-estado')).not.toBe('Con cambios sin guardar');
@@ -1268,6 +1272,7 @@ describe('PVP suggestion: document type, subdued placeholder, typed price (S18)'
       expect(textOf('revision-linea-3-pvp-oculto')).toBe('Importe oculto: moneda VES sin conversión aprobada a USD');
       expect(screen.queryByDisplayValue('20')).toBeNull();
       expect(maybeId(pvpEstado(3))).toBeNull();
+      expect(maybeId(pvpDetalle(3))).toBeNull();
     });
 
     it('an unknown currency hides it too', async () => {
@@ -2599,10 +2604,27 @@ describe('existing product price and inventory search (S6/S7)', () => {
     await startRevision(repo);
     await pressId('revision-linea-1-candidato-00123');
     expect(valor(1)).toBe('2');
-    expect(textOf('revision-linea-1-pvp-estado')).toBe('Precio actual del inventario (IVA incluido): $2.00');
+    expect(maybeId('revision-linea-1-pvp-estado')).toBeNull();
+    expect(textOf('revision-linea-1-pvp-detalle')).toBe('Precio actual del inventario (IVA incluido): $2.00');
     await pressId('revision-ir-compra');
     await pressId('revision-guardar');
     expect(guardada(repo).lineas[0]).toMatchObject({ asociacion: { tipo: 'confirmado', codigoInterno: '00123', evidencia: 'sugerencia', motivo: null }, precioVenta: '2' });
+  });
+
+  it('after clearing the current price, keystrokes 3, 37, 375 save exactly 375 with the choice, never the catalog price', async () => {
+    const repo = fakeRepo();
+    await startRevision(repo);
+    await pressId('revision-linea-1-candidato-00123');
+    expect(valor(1)).toBe('2');
+    for (const texto of ['', '3', '37', '375']) {
+      await typeId('revision-linea-1-pvp-valor', texto);
+      expect(valor(1)).toBe(texto);
+    }
+    expect(maybeId('revision-linea-1-pvp-estado')).toBeNull();
+    expect(maybeId('revision-pvp-pendiente')).toBeNull();
+    await pressId('revision-guardar');
+    expect(repo.guardarRevision).toHaveBeenCalledTimes(1);
+    expect(guardada(repo).lineas[0]).toMatchObject({ asociacion: { tipo: 'confirmado', codigoInterno: '00123', evidencia: 'sugerencia', motivo: null }, precioVenta: '375' });
   });
 
   it('keeps a typed price when the same product is chosen again', async () => {
@@ -2613,7 +2635,9 @@ describe('existing product price and inventory search (S6/S7)', () => {
     await pressId('revision-linea-1-cambiar-producto');
     await pressId('revision-linea-1-candidato-00123');
     expect(valor(1)).toBe('15');
-    expect(textOf('revision-linea-1-pvp-estado')).toBe('Se usará tu precio: $15.00. Precio actual del inventario: $2.00.');
+    expect(maybeId('revision-linea-1-pvp-estado')).toBeNull();
+    expect(textOf('revision-linea-1-pvp-usar-actual')).toBe('Usar precio actual ($2.00)');
+    expect(textOf('revision-linea-1-pvp-detalle')).toBe('Se usará tu precio: $15.00. Precio actual del inventario: $2.00.');
   });
 
   it('another product from the inventory search adopts its own price and drops the old invalid text, only once applied', async () => {
@@ -2696,7 +2720,9 @@ describe('existing product price and inventory search (S6/S7)', () => {
     await pressId('revision-volver');
     await pressId('revision-linea-1-abrir');
     await pressId('revision-linea-1-pvp-usar-actual');
-    expect(textOf('revision-linea-1-pvp-estado')).toBe('Precio actual del inventario (IVA incluido): $12.00');
+    expect(valor(1)).toBe('12');
+    expect(maybeId('revision-linea-1-pvp-estado')).toBeNull();
+    expect(textOf('revision-linea-1-pvp-detalle')).toBe('Precio actual del inventario (IVA incluido): $12.00');
     expect(textOf('revision-estado')).toBe('Cambiaste algo: confirma de nuevo');
   });
 

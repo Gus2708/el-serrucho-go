@@ -12,6 +12,7 @@ import type { CalculoLinea, Edicion, EstadoCodigoBarras, LineaCampoEscalar, Line
 import { ETIQUETA_ESTADO_LINEA, precioCatalogo as precioDeCatalogo, type EstadoLinea } from '../lib/facturaRevisionPasos';
 import { Boton, BotonDespliegue, CampoCorregible, Entrada, FilasLista, Texto, avisoImporteOculto, etiquetaMonto, formatoUsdExacto } from './FacturaRevisionCabecera';
 import FacturaCodigoBarrasNuevo, { type CapturaCodigoNuevoProps } from './FacturaCodigoBarrasNuevo';
+import FacturaImporteControl from './FacturaImporteControl';
 import type { PrecioCatalogo } from '../hooks/useFacturaRevision';
 import type { Producto } from '../lib/producto';
 
@@ -298,6 +299,8 @@ export default function FacturaRevisionLinea(props: FacturaRevisionLineaProps): 
     return { texto: 'Sin costo neto calculado para este producto: no hay precio sugerido.', tono: 'warning' };
   }
   const estadoDelPrecio = estadoPrecio();
+  // Only something to act on sits next to the price; a plain description of the applied price lives in Más opciones.
+  const precioAccionable = estadoDelPrecio.tono !== 'muted';
 
   // The chips send exactly the edits of the manual path (same fields, same motive text), so a saved review never shows
   // which control was used.
@@ -505,32 +508,48 @@ export default function FacturaRevisionLinea(props: FacturaRevisionLineaProps): 
     );
   }
 
+  function cantidadLeida(): string {
+    if (cantidad === null) return 'sin dato';
+    const unidad = efectiva.campos.unidad.valor;
+    return unidad ? `${cantidad} ${unidad}` : cantidad;
+  }
+
   function renderPrecioVenta(): React.JSX.Element {
+    const hint = existente ? 'Precio con IVA incluido.' : 'Déjalo vacío para usar el precio sugerido.';
     return (
       <Seccion testID={`${id}-precio`} titulo="Costo y precio de venta">
-        <Texto testID={`${id}-lectura`} small tone="muted">{`Leído de la factura: cantidad ${cantidad ?? 'sin dato'} · costo unitario ${monto(efectiva.campos.precioUnitario.valor)}`}</Texto>
+        <View style={styles.importes}>
+          <View testID={`${id}-lectura`} style={styles.lectura}>
+            <FacturaImporteControl testID={`${id}-cantidad-leida`} label="Cantidad" valor={cantidadLeida()} />
+            {oculto ? null : <FacturaImporteControl testID={`${id}-costo-factura`} label="Costo factura" valor={formatoUsdExacto(efectiva.campos.precioUnitario.valor)} />}
+          </View>
+          {!oculto && costoNetoDistinto ? (
+            <FacturaImporteControl testID={`${id}-pvp-costo-neto`} label="Costo neto / unidad" valor={formatoUsdExacto(costoNetoUnitario)} />
+          ) : null}
+          {oculto ? null : (
+            <FacturaImporteControl
+              testID={`${id}-pvp-valor`}
+              label="Venta USD"
+              nota={hint}
+              entrada={{
+                // Only a saved or typed price is the value: an unapplied catalog price stays the placeholder, so clearing
+                // the field leaves it empty instead of snapping back to the catalog figure.
+                value: borradorPrecio ?? precioVenta ?? '',
+                onChangeText: cambiarPrecio,
+                placeholder: placeholderPrecio(),
+                accessibilityLabel: 'Precio de venta (USD)',
+                accessibilityHint: hint,
+              }}
+            />
+          )}
+        </View>
         {oculto ? (
           <Texto testID={`${id}-pvp-oculto`} small tone="warning">{oculto}</Texto>
         ) : (
           <>
-            {costoNetoDistinto ? (
-              <Texto testID={`${id}-pvp-costo-neto`} small>{`Costo neto por unidad de inventario (sin IVA, con descuentos): ${formatoUsdExacto(costoNetoUnitario)}`}</Texto>
-            ) : null}
-            <Entrada
-              testID={`${id}-pvp-valor`}
-              label="Precio de venta (USD)"
-              hint={existente ? 'Precio con IVA incluido.' : 'Déjalo vacío para usar el precio sugerido.'}
-              placeholder={placeholderPrecio()}
-              legible
-              // Only a saved or typed price is the value: an unapplied catalog price stays the placeholder, so clearing
-              // the field leaves it empty instead of snapping back to the catalog figure.
-              value={borradorPrecio ?? precioVenta ?? ''}
-              keyboardType="decimal-pad"
-              onChangeText={cambiarPrecio}
-            />
-            <Texto testID={`${id}-pvp-estado`} small tone={estadoDelPrecio.tono}>{estadoDelPrecio.texto}</Texto>
+            {precioAccionable ? <Texto testID={`${id}-pvp-estado`} small tone={estadoDelPrecio.tono}>{estadoDelPrecio.texto}</Texto> : null}
             {actual !== null && borradorPrecio === undefined && (precioVenta === null || !mismoDecimal(precioVenta, actual)) ? (
-              <Boton testID={`${id}-pvp-usar-actual`} label="Usar precio actual" onPress={onUsarPrecioActual} />
+              <Boton testID={`${id}-pvp-usar-actual`} label={`Usar precio actual (${formatoUsdExacto(actual)})`} onPress={onUsarPrecioActual} />
             ) : null}
           </>
         )}
@@ -560,6 +579,7 @@ export default function FacturaRevisionLinea(props: FacturaRevisionLineaProps): 
           <Texto testID={`${id}-base`} small>{esUsd ? `Base sin IVA: ${monto(calculo?.base ?? null)} · IVA: ${monto(calculo?.iva ?? null)}` : `Base sin IVA e IVA: ${oculto}`}</Texto>
           <Texto testID={`${id}-costo-unitario`}>{`Costo neto por unidad de inventario: ${monto(calculo?.costoNetoUnitarioStock ?? null)}`}</Texto>
           <Texto small tone="muted">{`Cantidad en inventario: ${calculo?.cantidadStock ?? 'desconocida'} · Cantidad del documento: ${calculo?.cantidadDocumento ?? 'sin dato'}`}</Texto>
+          {oculto || precioAccionable ? null : <Texto testID={`${id}-pvp-detalle`} small tone="muted">{estadoDelPrecio.texto}</Texto>}
         </View>
 
         <FilasLista
@@ -678,4 +698,6 @@ const styles = StyleSheet.create({
   fila: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
   panel: { gap: 8 },
   caja: { borderWidth: 0.5, borderRadius: 10, padding: 10, gap: 6 },
+  importes: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', gap: 12 },
+  lectura: { flexDirection: 'row', flexGrow: 1, flexBasis: 240, gap: 12 },
 });
