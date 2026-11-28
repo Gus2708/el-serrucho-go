@@ -413,11 +413,70 @@ export async function handleFacturaExtractionRequest(
     });
   }
 
+function normalizeSafeExtractionQuirks(raw: unknown): unknown {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
+  const copy: Record<string, unknown> = { ...(raw as Record<string, unknown>) };
+
+  const normalizeDiscounts = (list: unknown): unknown => {
+    if (!Array.isArray(list)) return list;
+    const hasZeroOrden = list.some(
+      (item) => item && typeof item === 'object' && (item as Record<string, unknown>).orden === 0,
+    );
+    if (!hasZeroOrden) return list;
+    return list.map((item) => {
+      if (!item || typeof item !== 'object') return item;
+      const d = item as Record<string, unknown>;
+      return typeof d.orden === 'number' ? { ...d, orden: d.orden + 1 } : d;
+    });
+  };
+
+  if (copy.cabecera && typeof copy.cabecera === 'object' && !Array.isArray(copy.cabecera)) {
+    const cab = copy.cabecera as Record<string, unknown>;
+    copy.cabecera = { ...cab, descuentos: normalizeDiscounts(cab.descuentos) };
+  }
+
+  if (Array.isArray(copy.lineas)) {
+    copy.lineas = copy.lineas.map((line) => {
+      if (!line || typeof line !== 'object' || Array.isArray(line)) return line;
+      const l = line as Record<string, unknown>;
+      return {
+        ...l,
+        pagina: l.pagina === 0 ? null : l.pagina,
+        descuentos: normalizeDiscounts(l.descuentos),
+      };
+    });
+  }
+
+  if (copy.metadatos && typeof copy.metadatos === 'object' && !Array.isArray(copy.metadatos)) {
+    const meta = { ...(copy.metadatos as Record<string, unknown>) };
+    if (meta.documentoCompleto === true) {
+      const paginas = Array.isArray(meta.paginasProcesadas) ? meta.paginasProcesadas : [];
+      if (meta.totalPaginas === 1 && paginas.length === 0) {
+        meta.paginasProcesadas = [1];
+      } else if ((meta.totalPaginas === null || meta.totalPaginas === undefined) && paginas.length === 1 && paginas[0] === 1) {
+        meta.totalPaginas = 1;
+      } else if (
+        typeof meta.totalPaginas !== 'number' ||
+        !Number.isSafeInteger(meta.totalPaginas) ||
+        meta.totalPaginas < 1 ||
+        Array.from({ length: meta.totalPaginas }, (_, idx) => idx + 1).some((p) => !paginas.includes(p))
+      ) {
+        meta.documentoCompleto = null;
+      }
+    }
+    copy.metadatos = meta;
+  }
+
+  return copy;
+}
+
+  const parseWithQuirkTolerance = (raw: unknown) => parseFacturaExtraction(normalizeSafeExtractionQuirks(raw));
+
   const extractionOutcome = await executeOpenRouterExtraction({
     apiKey: openRouterApiKey,
     documentBytes: docBytes,
     validateDocument: deps.validateDocument || validateDocumentBytes,
-    parseContract: deps.parseContract || parseFacturaExtraction,
+    parseContract: deps.parseContract || parseWithQuirkTolerance,
     fetchFn,
     signal: activeSignal,
     timeoutMs: 60000,

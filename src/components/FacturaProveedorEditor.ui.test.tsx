@@ -1711,3 +1711,19 @@ describe('selección de proveedor existente (S2/S3)', () => {
     expect(storedRecords()).toEqual([]);
   });
 });
+
+describe('selector de fecha con calendario', () => {
+  it('abre el calendario al tocar Fecha y guarda la fecha elegida en formato YYYY-MM-DD', async () => {
+    await openEditor();
+
+    const fechaInput = screen.getByTestId('factura-field-fechaDocumento');
+    expect(fechaInput.props.showSoftInputOnFocus).toBe(false);
+
+    await press(screen.getByTestId('factura-fecha-calendario'));
+    expect(screen.getByTestId('date-picker-modal')).toBeTruthy();
+
+    await press(screen.getByTestId('date-picker-today'));
+    expect(screen.queryByTestId('date-picker-modal')).toBeNull();
+    expect(value('Fecha')).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+});

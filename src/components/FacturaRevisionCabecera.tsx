@@ -2,6 +2,7 @@ import * as React from 'react';
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
+import DatePickerModal from './DatePickerModal';
 import { scaleFont } from '../theme/responsive';
 import { useTheme } from '../theme/ThemeContext';
 import type { ExtraidoDescuento, ExtraidoImpuesto } from '../lib/facturaExtractionContract';
@@ -194,14 +195,16 @@ export function CampoCorregible(props: {
   label: string;
   efectivo: ValorEfectivo<string | null>;
   keyboardType?: 'default' | 'decimal-pad';
+  isDate?: boolean;
   oculto?: string | null;
   onAplicar: (valor: string, motivo: string) => void;
   onRevertir: () => void;
 }): React.JSX.Element {
   const { colors } = useTheme();
-  const { base, label, efectivo, keyboardType, oculto, onAplicar, onRevertir } = props;
+  const { base, label, efectivo, keyboardType, isDate = false, oculto, onAplicar, onRevertir } = props;
   const [valor, setValor] = useState('');
   const [motivo, setMotivo] = useState('');
+  const [calendarioAbierto, setCalendarioAbierto] = useState(false);
   const listo = valor.trim() !== '' && motivo.trim() !== '';
   if (oculto) {
     return (
@@ -223,6 +226,9 @@ export function CampoCorregible(props: {
         </>
       ) : null}
       <Entrada testID={`${base}-valor`} label={`${label}: nuevo valor`} value={valor} onChangeText={setValor} keyboardType={keyboardType} />
+      {isDate ? (
+        <Boton testID={`${base}-calendario`} label="Elegir en calendario" onPress={() => setCalendarioAbierto(true)} />
+      ) : null}
       <Entrada testID={`${base}-motivo`} label="Motivo de la corrección" value={motivo} onChangeText={setMotivo} />
       <Boton
         testID={`${base}-aplicar`}
@@ -234,6 +240,15 @@ export function CampoCorregible(props: {
           setMotivo('');
         }}
       />
+      {isDate ? (
+        <DatePickerModal
+          visible={calendarioAbierto}
+          value={valor || efectivo.valor}
+          title={label}
+          onSelect={iso => setValor(iso)}
+          onClose={() => setCalendarioAbierto(false)}
+        />
+      ) : null}
     </View>
   );
 }
@@ -440,11 +455,12 @@ function FilaDato(props: { dato: CampoCabecera; efectivo: ValorEfectivo<string |
   const [abierta, setAbierta] = useState(false);
   const base = `revision-cab-${campo}`;
   const campoCorregible = (
-    <CampoCorregible
+      <CampoCorregible
       base={base}
       label={label}
       efectivo={efectivo}
       keyboardType={decimal ? 'decimal-pad' : 'default'}
+      isDate={campo === 'fechaEmision'}
       oculto={monetario ? oculto : null}
       onAplicar={(valor, motivo) => onEditar({ tipo: 'cabecera_escalar', campo, valor, motivo })}
       onRevertir={() => onEditar({ tipo: 'revertir_cabecera', campo })}

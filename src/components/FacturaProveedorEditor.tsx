@@ -22,6 +22,7 @@ import { PressableScale } from './PressableScale';
 import FacturaRevisionView, { type CabeceraLeida, type EtapaRevision } from './FacturaRevisionView';
 import FacturaDocumentoVisor from './FacturaDocumentoVisor';
 import FacturaCamaraFoto from './FacturaCamaraFoto';
+import DatePickerModal from './DatePickerModal';
 import ProveedorPickerModal from './ProveedorPickerModal';
 import { FacturaEstadoPill, FacturaPasos, type PasoFactura } from './FacturaPasos';
 import type { Proveedor } from '../hooks/useProveedores';
@@ -291,6 +292,7 @@ function EditorBody(props: FacturaProveedorEditorProps & { controller: EditorCon
   const [visorToken, setVisorToken] = useState<number | null>(null);
   const visorGeneracion = useRef(0);
   const visorActual = useRef<number | null>(null);
+  const [fechaPickerAbierto, setFechaPickerAbierto] = useState<boolean>(false);
   const [proveedorPickerContext, setProveedorPickerContext] = useState<ProveedorPickerContext | null>(null);
   const proveedorGeneracion = useRef(0);
   const proveedorActual = useRef<ProveedorPickerContext | null>(null);
@@ -923,7 +925,39 @@ function EditorBody(props: FacturaProveedorEditorProps & { controller: EditorCon
               <Field label="Número de factura" testID="factura-field-numeroDocumento" value={draft.numeroDocumento} error={errors.numeroDocumento} leido={notaLeida(valorLeido(leida, 'numeroDocumento'), draft.numeroDocumento)} onChangeText={t => setField('numeroDocumento', t)} />
             </View>
             <View style={isDesktop ? styles.flex : undefined}>
-              <Field label="Fecha" testID="factura-field-fechaDocumento" value={draft.fechaDocumento} error={errors.fechaDocumento} placeholder="AAAA-MM-DD" leido={notaLeida(valorLeido(leida, 'fechaEmision'), draft.fechaDocumento)} onChangeText={t => setField('fechaDocumento', t)} />
+              <View style={styles.field}>
+                <Text style={[styles.label, { color: colors.textMuted }]}>Fecha</Text>
+                <PressableScale
+                  onPress={() => setFechaPickerAbierto(true)}
+                  style={[
+                    styles.dateBtn,
+                    { borderColor: errors.fechaDocumento ? colors.danger : colors.border, backgroundColor: colors.surface },
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Seleccionar fecha en calendario"
+                  testID="factura-fecha-calendario"
+                >
+                  <TextInput
+                    style={[styles.dateInputText, { color: colors.text }]}
+                    value={draft.fechaDocumento}
+                    testID="factura-field-fechaDocumento"
+                    accessibilityLabel="Fecha"
+                    onChangeText={t => setField('fechaDocumento', t)}
+                    placeholder="Seleccionar fecha"
+                    placeholderTextColor={colors.textMuted}
+                    showSoftInputOnFocus={false}
+                    caretHidden
+                    pointerEvents="none"
+                  />
+                  <Feather name="calendar" size={16} color={colors.primary} />
+                </PressableScale>
+                {errors.fechaDocumento ? <Text style={[styles.error, { color: colors.danger }]}>{errors.fechaDocumento}</Text> : null}
+                {notaLeida(valorLeido(leida, 'fechaEmision'), draft.fechaDocumento) ? (
+                  <Text testID="factura-leido-fechaDocumento" style={[styles.leido, { color: colors.primary }]}>
+                    {notaLeida(valorLeido(leida, 'fechaEmision'), draft.fechaDocumento)}
+                  </Text>
+                ) : null}
+              </View>
             </View>
           </View>
           {completables.length > 0 ? (
@@ -1058,6 +1092,15 @@ function EditorBody(props: FacturaProveedorEditorProps & { controller: EditorCon
         onUrlLista={setPreviewUrl}
       />
 
+      <DatePickerModal
+        visible={fechaPickerAbierto}
+        value={draft.fechaDocumento}
+        title="Fecha de la factura"
+        onSelect={iso => setField('fechaDocumento', iso)}
+        onClear={() => setField('fechaDocumento', '')}
+        onClose={() => setFechaPickerAbierto(false)}
+      />
+
       <ProveedorPickerModal
         visible={activeProveedorPicker !== null}
         onClose={cerrarProveedorPicker}
@@ -1110,6 +1153,8 @@ const styles = StyleSheet.create({
   supplierCode: { fontSize: scaleFont(11), fontFamily: 'JetBrainsMono_500Medium' },
   label: { fontSize: scaleFont(11), fontFamily: 'JetBrainsMono_500Medium' },
   input: { minHeight: 44, fontSize: scaleFont(14), fontFamily: 'JetBrainsMono_400Regular', borderWidth: 0.5, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 },
+  dateBtn: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 0.5, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 },
+  dateInputText: { flex: 1, fontSize: scaleFont(14), fontFamily: 'JetBrainsMono_400Regular', padding: 0 },
   inputMultiline: { minHeight: 64, textAlignVertical: 'top' },
   error: { fontSize: scaleFont(11), fontFamily: 'JetBrainsMono_400Regular' },
   hint: { fontSize: scaleFont(11), fontFamily: 'JetBrainsMono_400Regular', lineHeight: scaleFont(16) },

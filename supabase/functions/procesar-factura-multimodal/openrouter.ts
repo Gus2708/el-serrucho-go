@@ -10,13 +10,15 @@ export const MAX_TIMEOUT_MS = 300000;
 export const SYSTEM_EXTRACTION_PROMPT = `You are an automated invoice data extractor for a hardware store inventory system.
 Analyze the attached document (PDF or image) and extract header, line items, and metadata according to the strict JSON schema provided.
 Critical extraction rules:
-1. All numeric amounts (subtotal, total, unit prices, quantities, rates, discounts) MUST be exact decimal text strings (for example: "15.0000", "1.5000"), NEVER JSON numbers, to preserve exact precision.
+1. All numeric amounts (subtotal, total, unit prices, quantities, rates, discounts) MUST be exact positive decimal text strings using a dot "." as the decimal separator (for example: "15.0000", "1.5000"), NEVER JSON numbers, NEVER include currency symbols ($, Bs, USD), percent signs (%), minus signs (-), or thousands-separator commas. Use at most 4 decimal places (at most 6 for precioUnitario).
 2. Preserve supplier product codes exactly as printed on the invoice, including leading zeros and alphanumeric characters (for example: "00142-A"). NEVER convert codes to numbers.
 3. If a line item or SKU appears multiple times, preserve them as separate line items in exact invoice order. Never merge or aggregate lines.
 4. If a field is missing, illegible, or not present on the document, set it to null.
 5. Only transcribe amounts explicitly printed with their own labels. Do not calculate subtotal, sum line totals, or copy total into subtotal. If no labeled subtotal is printed, cabecera.subtotal must be null even when total is readable.
 6. For example, if only "Total: 25.00" is printed, output subtotal=null and total="25.00". If subtotal and total are separately printed as the same amount, preserve both exact strings.
-7. Do not invent unauthorized fields or grant inventory, catalog, or approval authority.`.trim();
+7. All index fields (lineas[].numeroLinea, lineas[].pagina, cabecera.descuentos[].orden, lineas[].descuentos[].orden, metadatos.totalPaginas) MUST be 1-based integers (>= 1) or null where nullable.
+8. In metadatos: for a single image or 1-page document, set totalPaginas=1, paginasProcesadas=[1], and documentoCompleto=true. Only set documentoCompleto=true when totalPaginas >= 1 and paginasProcesadas contains every page from 1 to totalPaginas; otherwise set documentoCompleto=false or null.
+9. Do not invent unauthorized fields or grant inventory, catalog, or approval authority.`.trim();
 
 export type ProtocolErrorCode =
   | 'invalid_api_key'
@@ -518,7 +520,8 @@ export async function executeOpenRouterExtraction<T = unknown>(
     let contractCheck;
     try {
       contractCheck = input.parseContract(parsedContent);
-    } catch {
+    } catch (err) {
+      console.error('[procesar-factura-multimodal] contract_violation (threw)', err instanceof Error ? err.message : String(err));
       return {
         ok: false,
         error: { code: 'contract_violation', message: STATIC_ERROR_MESSAGES.contract_violation },
@@ -526,6 +529,11 @@ export async function executeOpenRouterExtraction<T = unknown>(
     }
 
     if (!contractCheck || !contractCheck.ok) {
+      console.error('[procesar-factura-multimodal] contract_violation', {
+        code: contractCheck?.error?.code ?? 'unknown',
+        path: contractCheck?.error?.path ?? 'root',
+        message: contractCheck?.error?.message ?? 'unknown',
+      });
       return {
         ok: false,
         error: {
