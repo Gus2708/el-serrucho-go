@@ -2,7 +2,7 @@
   "expo": {
     "name": "El Serrucho GO",
     "slug": "el-serrucho-go",
-    "version": "1.2.15",
+    "version": "1.2.16",
     "orientation": "portrait",
     "icon": "./assets/elserruchogo512x512.png",
     "userInterfaceStyle": "dark",
