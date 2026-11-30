@@ -86,4 +86,12 @@ describe('FacturaEstadoPill', () => {
     expect(screen.getByTestId('factura-estado-pill')).toBeTruthy();
     expect(screen.getByText('Cambios sin guardar')).toBeTruthy();
   });
+
+  it('reemplaza el número por una marca en los pasos ya hechos y lo conserva en el actual y el siguiente', () => {
+    renderPasos('productos');
+
+    expect(within(screen.getByTestId('factura-paso-factura')).queryByText('1')).toBeNull();
+    expect(within(screen.getByTestId('factura-paso-productos')).getByText('2')).toBeTruthy();
+    expect(within(screen.getByTestId('factura-paso-compra')).getByText('3')).toBeTruthy();
+  });
 });

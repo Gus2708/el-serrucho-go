@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { Image } from 'expo-image';
 import { Feather } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQueryClient } from '@tanstack/react-query';
 import { scaleFont } from '../theme/responsive';
 import { useDeviceSize } from '../hooks/useDeviceSize';
@@ -81,7 +82,7 @@ function Field({ label, value, testID, error, placeholder, keyboardType = 'defau
         style={[
           styles.input,
           multiline && styles.inputMultiline,
-          { color: colors.text, borderColor: error ? colors.danger : colors.border, backgroundColor: colors.surface },
+          { color: colors.text, borderColor: error ? colors.danger : colors.border, backgroundColor: colors.bg },
         ]}
         value={value}
         testID={testID}
@@ -121,6 +122,10 @@ function normalizarPaso(destino: PasoFactura): PasoFactura {
 
 function normalizarEtapa(destino: EtapaRevision): EtapaRevision {
   return destino === 'leer' ? 'productos' : destino;
+}
+
+function tituloDocumento(mime: string): string {
+  return mime === 'application/pdf' ? 'PDF de la factura' : 'Foto de la factura';
 }
 
 interface PrimaryAction {
@@ -272,6 +277,7 @@ function EditorBody(props: FacturaProveedorEditorProps & { controller: EditorCon
   const { controller, ownerId, onClose, onReload } = props;
   const { colors } = useTheme();
   const { isDesktop } = useDeviceSize();
+  const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
   const state = useSyncExternalStore(controller.subscribe, controller.getState);
   const { draft } = state;
@@ -727,7 +733,7 @@ function EditorBody(props: FacturaProveedorEditorProps & { controller: EditorCon
   const proveedorCodigoTrim = draft.proveedorCodigo.trim();
   const hasSelectedSupplier = proveedorCodigoTrim !== '';
   const proveedorLeido = notaLeida(valorLeido(leida, 'proveedorNombre'), draft.proveedorNombre);
-  const hayAvisos = revisionDirty || !guardada || banner !== null || showInterrupted || deviceStatus !== null;
+  const hayAvisos = !guardada || banner !== null || showInterrupted || deviceStatus !== null;
 
   return (
     <KeyboardAvoidingView
@@ -735,239 +741,257 @@ function EditorBody(props: FacturaProveedorEditorProps & { controller: EditorCon
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       testID="factura-editor"
     >
-      <View style={[styles.header, { borderBottomColor: colors.border }]}>
-        <PressableScale
-          onPress={handleClose}
-          hitSlop={8}
-          activeScale={pressScale.icon}
-          style={styles.backBtn}
-          accessibilityRole="button"
-          accessibilityLabel="Cerrar factura"
-          testID="factura-close"
-        >
-          <Feather name="chevron-left" size={22} color={colors.text} />
-        </PressableScale>
-        <View style={styles.headerText}>
-          <Text testID="factura-title" style={[styles.title, { color: colors.text }]} numberOfLines={1}>{isDesktop ? encabezado : titulo}</Text>
-          {!isDesktop && draft.proveedorNombre.trim() !== '' ? (
-            <Text testID="factura-supplier-title" style={[styles.secondaryText, { color: colors.textMuted }]} numberOfLines={1}>{draft.proveedorNombre}</Text>
-          ) : null}
+      <View style={[styles.header, { borderBottomColor: colors.border }]} testID="factura-header">
+        <View style={styles.headerRow}>
+          <PressableScale
+            onPress={handleClose}
+            hitSlop={8}
+            activeScale={pressScale.icon}
+            style={styles.backBtn}
+            accessibilityRole="button"
+            accessibilityLabel="Cerrar factura"
+            testID="factura-close"
+          >
+            <Feather name="chevron-left" size={22} color={colors.text} />
+          </PressableScale>
+          <View style={styles.headerText}>
+            <Text testID="factura-title" style={[styles.title, { color: colors.text }]} numberOfLines={1}>{isDesktop ? encabezado : titulo}</Text>
+            {!isDesktop && draft.proveedorNombre.trim() !== '' ? (
+              <Text testID="factura-supplier-title" style={[styles.secondaryText, { color: colors.textMuted }]} numberOfLines={1}>{draft.proveedorNombre}</Text>
+            ) : null}
+          </View>
+          <FacturaEstadoPill texto={estado.texto} tono={estado.tono} />
         </View>
-        <FacturaEstadoPill texto={estado.texto} tono={estado.tono} />
+        {revisionDirty ? (
+          <View style={styles.headerEstado}>
+            <View style={[styles.pillRevision, { borderColor: colors.warning }]} testID="factura-revision-pill" accessibilityLiveRegion="polite">
+              <Feather name="alert-circle" size={12} color={colors.warning} />
+              <Text style={[styles.pillRevisionTexto, { color: colors.warning }]}>Productos sin guardar</Text>
+            </View>
+          </View>
+        ) : null}
       </View>
 
       <FacturaPasos seleccionado={paso} onSeleccionar={irAPaso} deshabilitados={guardada ? [] : REVIEW_STEPS} />
 
       {hayAvisos ? (
-        <View style={[styles.avisos, isDesktop && styles.desktopInner]}>
-          {revisionDirty ? (
-            <View style={[styles.pillRevision, { borderColor: colors.warning }]} testID="factura-revision-pill" accessibilityLiveRegion="polite">
-              <Feather name="alert-circle" size={12} color={colors.warning} />
-              <Text style={[styles.pillRevisionTexto, { color: colors.warning }]}>Productos sin guardar</Text>
-            </View>
-          ) : null}
-          {!guardada ? (
-            <Text style={[styles.hint, { color: colors.textMuted }]}>
-              Guarda la factura para pasar a Productos. Si no subes foto, puedes guardarla sin ese paso.
-            </Text>
-          ) : null}
-          {banner ? (
-            <View style={[styles.banner, { borderColor: bannerColor, backgroundColor: colors.surface }]} testID="factura-banner" accessibilityLiveRegion="polite">
-              <Text style={[styles.bannerText, { color: bannerColor }]}>{banner.text}</Text>
-              {canRetry ? (
-                <PressableScale onPress={handleSave} style={[styles.bannerBtn, { borderColor: bannerColor }]} accessibilityRole="button" testID="factura-retry">
-                  <Text style={[styles.bannerBtnText, { color: bannerColor }]}>Reintentar</Text>
-                </PressableScale>
-              ) : null}
-              {banner.kind === 'conflict' ? (
-                <PressableScale onPress={handleReload} style={[styles.bannerBtn, { borderColor: bannerColor }]} accessibilityRole="button" testID="factura-reload">
-                  <Text style={[styles.bannerBtnText, { color: bannerColor }]}>Recargar factura del servidor</Text>
-                </PressableScale>
-              ) : null}
-            </View>
-          ) : null}
-          {showInterrupted ? (
-            <View style={[styles.banner, { borderColor: colors.warning, backgroundColor: colors.surface }]} testID="factura-carga-interrumpida">
-              <Text style={[styles.bannerText, { color: colors.warning }]}>{UPLOAD_INTERRUPTED}</Text>
-            </View>
-          ) : null}
-          {deviceStatus ? (
-            <Text style={[styles.hint, { color: colors.textMuted }]} testID="factura-estado-local">{deviceStatus}</Text>
-          ) : null}
+        <View style={[styles.avisos, { borderBottomColor: colors.border, backgroundColor: colors.surface }]}>
+          <View style={[styles.avisosInner, isDesktop && styles.desktopInner]}>
+            {!guardada ? (
+              <Text style={[styles.hint, { color: colors.textMuted }]}>
+                Guarda la factura para pasar a Productos. Si no subes foto, puedes guardarla sin ese paso.
+              </Text>
+            ) : null}
+            {banner ? (
+              <View style={[styles.banner, { borderColor: bannerColor, backgroundColor: colors.bg }]} testID="factura-banner" accessibilityLiveRegion="polite">
+                <Text style={[styles.bannerText, { color: bannerColor }]}>{banner.text}</Text>
+                {canRetry ? (
+                  <PressableScale onPress={handleSave} style={[styles.bannerBtn, { borderColor: bannerColor }]} accessibilityRole="button" testID="factura-retry">
+                    <Text style={[styles.bannerBtnText, { color: bannerColor }]}>Reintentar</Text>
+                  </PressableScale>
+                ) : null}
+                {banner.kind === 'conflict' ? (
+                  <PressableScale onPress={handleReload} style={[styles.bannerBtn, { borderColor: bannerColor }]} accessibilityRole="button" testID="factura-reload">
+                    <Text style={[styles.bannerBtnText, { color: bannerColor }]}>Recargar factura del servidor</Text>
+                  </PressableScale>
+                ) : null}
+              </View>
+            ) : null}
+            {showInterrupted ? (
+              <View style={[styles.banner, { borderColor: colors.warning, backgroundColor: colors.bg }]} testID="factura-carga-interrumpida">
+                <Text style={[styles.bannerText, { color: colors.warning }]}>{UPLOAD_INTERRUPTED}</Text>
+              </View>
+            ) : null}
+            {deviceStatus ? (
+              <Text style={[styles.hint, { color: colors.textMuted }]} testID="factura-estado-local">{deviceStatus}</Text>
+            ) : null}
+          </View>
         </View>
       ) : null}
 
       {/* Both panels stay mounted: hiding the review must not drop its unsaved edits or dirty signal. */}
       <View style={[styles.flex, paso !== 'factura' && styles.oculto]}>
         <ScrollView contentContainerStyle={[styles.scroll, isDesktop && styles.desktopInner]} keyboardShouldPersistTaps="handled">
-          <Text style={[styles.section, { color: colors.primary }]}>FOTO O PDF DE LA FACTURA</Text>
-          <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-            {draft.documento ? (
-              <>
-                <View style={styles.row}>
-                  <Feather name={draft.documento.mime === 'application/pdf' ? 'file-text' : 'image'} size={18} color={colors.primary} />
-                  <Text style={[styles.docName, { color: colors.text }]} numberOfLines={1}>{draft.documento.nombre}</Text>
+          <View style={styles.bloque}>
+            <Text style={[styles.section, { color: colors.textMuted }]}>FOTO O PDF DE LA FACTURA</Text>
+            <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+              {draft.documento ? (
+                <>
+                  <PressableScale
+                    onPress={abrirVisor}
+                    dimmed={busy}
+                    disabled={busy}
+                    style={[styles.docRow, { borderColor: colors.border, backgroundColor: colors.bg }]}
+                    accessibilityRole="button"
+                    accessibilityLabel="Ver la factura"
+                    testID="factura-ver-documento"
+                  >
+                    <View style={[styles.miniatura, { backgroundColor: colors.surfaceAlt }]} testID={previewUrl ? 'factura-documento-miniatura' : undefined}>
+                      {previewUrl ? (
+                        <Image source={{ uri: previewUrl }} style={styles.preview} contentFit="cover" onError={() => setPreviewUrl(null)} />
+                      ) : (
+                        <Feather name={draft.documento.mime === 'application/pdf' ? 'file-text' : 'image'} size={22} color={colors.textMuted} />
+                      )}
+                    </View>
+                    <View style={styles.docTexts}>
+                      <Text style={[styles.docName, { color: colors.text }]} numberOfLines={1}>{tituloDocumento(draft.documento.mime)}</Text>
+                      <Text style={[styles.hint, { color: colors.textMuted }]}>Toca para ver</Text>
+                    </View>
+                    <Feather name="eye" size={18} color={colors.textMuted} />
+                  </PressableScale>
+                  <View style={styles.actionsRow}>
+                    <PressableScale onPress={abrirCamara} disabled={busy || state.saving} dimmed={busy || state.saving} style={[styles.actionBtn, { borderColor: colors.border }]} accessibilityRole="button" accessibilityLabel="Tomar otra foto" testID="factura-tomar-foto">
+                      <Feather name="camera" size={16} color={colors.text} />
+                      <Text style={[styles.actionText, { color: colors.text }]} numberOfLines={1}>Tomar otra</Text>
+                    </PressableScale>
+                    <PressableScale onPress={handleAttach} dimmed={busy} disabled={busy} style={[styles.actionBtnWide, { borderColor: colors.border }]} accessibilityRole="button" accessibilityLabel="Subir otro archivo" testID="factura-replace">
+                      <Feather name="upload" size={16} color={colors.text} />
+                      <Text style={[styles.actionText, { color: colors.text }]} numberOfLines={1}>Subir archivo</Text>
+                    </PressableScale>
+                    <PressableScale onPress={handleRemoveDocument} dimmed={busy} disabled={busy} style={[styles.actionBtn, { borderColor: colors.border }]} accessibilityRole="button" accessibilityLabel="Quitar documento" testID="factura-quitar-documento">
+                      <Feather name="x" size={16} color={colors.danger} />
+                      <Text style={[styles.actionText, { color: colors.danger }]} numberOfLines={1}>Quitar</Text>
+                    </PressableScale>
+                  </View>
+                </>
+              ) : (
+                <View style={styles.docActionsRow}>
+                  <PressableScale
+                    onPress={abrirCamara}
+                    disabled={busy || state.saving}
+                    dimmed={busy || state.saving}
+                    style={[
+                      isDesktop ? styles.attachBtn : styles.attachBtnPhone,
+                      styles.flex,
+                      { borderColor: colors.primary, backgroundColor: colors.primaryFaded },
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityLabel="Tomar foto"
+                    testID="factura-tomar-foto"
+                  >
+                    <Feather name="camera" size={18} color={colors.primary} />
+                    <Text style={[isDesktop ? styles.attachText : styles.attachTextPhone, { color: colors.primary }]}>Tomar foto</Text>
+                  </PressableScale>
+                  <PressableScale
+                    onPress={handleAttach}
+                    dimmed={busy}
+                    disabled={busy}
+                    style={[
+                      isDesktop ? styles.attachBtn : styles.attachBtnPhone,
+                      styles.flex,
+                      { borderColor: colors.border, backgroundColor: colors.bg },
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityLabel="Subir foto o PDF"
+                    testID="factura-attach"
+                  >
+                    {busy ? <ActivityIndicator color={colors.primary} /> : <Feather name="upload" size={16} color={colors.text} />}
+                    <Text style={[isDesktop ? styles.attachText : styles.attachTextPhone, { color: colors.text }]}>Subir foto o PDF</Text>
+                  </PressableScale>
                 </View>
-                <View style={styles.actionsWrap}>
-                  <PressableScale onPress={abrirVisor} dimmed={busy} disabled={busy} style={[styles.secondaryBtn, { borderColor: colors.border }]} accessibilityRole="button" testID="factura-ver-documento">
-                    <Feather name="eye" size={14} color={colors.text} />
-                    <Text style={[styles.secondaryText, { color: colors.text }]}>Ver</Text>
-                  </PressableScale>
-                  <PressableScale onPress={handleAttach} dimmed={busy} disabled={busy} style={[styles.secondaryBtn, { borderColor: colors.border }]} accessibilityRole="button" testID="factura-replace">
-                    <Feather name="refresh-cw" size={14} color={colors.text} />
-                    <Text style={[styles.secondaryText, { color: colors.text }]}>Cambiar foto</Text>
-                  </PressableScale>
-                  <PressableScale onPress={abrirCamara} disabled={busy || state.saving} dimmed={busy || state.saving} style={[styles.secondaryBtn, { borderColor: colors.primary, backgroundColor: colors.primaryFaded }]} accessibilityRole="button" testID="factura-tomar-foto">
-                    <Feather name="camera" size={14} color={colors.primary} />
-                    <Text style={[styles.secondaryText, { color: colors.primary }]}>Tomar foto</Text>
-                  </PressableScale>
-                  <PressableScale onPress={handleRemoveDocument} dimmed={busy} disabled={busy} style={[styles.secondaryBtn, { borderColor: colors.border }]} accessibilityRole="button" testID="factura-quitar-documento">
-                    <Feather name="x" size={14} color={colors.danger} />
-                    <Text style={[styles.secondaryText, { color: colors.danger }]}>Quitar</Text>
-                  </PressableScale>
-                </View>
-                {previewUrl ? (
-                  <PressableScale onPress={abrirVisor} accessibilityRole="button" accessibilityLabel="Ampliar la factura" style={styles.miniatura} testID="factura-documento-miniatura">
-                    <Image source={{ uri: previewUrl }} style={styles.preview} contentFit="contain" onError={() => setPreviewUrl(null)} />
-                    <Text style={[styles.hint, { color: colors.textMuted }]}>Toca para ampliar</Text>
-                  </PressableScale>
-                ) : null}
-              </>
-            ) : (
-              <View style={styles.docActionsRow}>
-                <PressableScale
-                  onPress={abrirCamara}
-                  disabled={busy || state.saving}
-                  dimmed={busy || state.saving}
-                  style={[
-                    isDesktop ? styles.attachBtn : styles.attachBtnPhone,
-                    styles.flex,
-                    { borderColor: colors.primary, backgroundColor: colors.primaryFaded },
-                  ]}
-                  accessibilityRole="button"
-                  accessibilityLabel="Tomar foto"
-                  testID="factura-tomar-foto"
-                >
-                  <Feather name="camera" size={18} color={colors.primary} />
-                  <Text style={[isDesktop ? styles.attachText : styles.attachTextPhone, { color: colors.primary }]}>Tomar foto</Text>
-                </PressableScale>
-                <PressableScale
-                  onPress={handleAttach}
-                  dimmed={busy}
-                  disabled={busy}
-                  style={[
-                    isDesktop ? styles.attachBtn : styles.attachBtnPhone,
-                    styles.flex,
-                    { borderColor: colors.border, backgroundColor: colors.bg },
-                  ]}
-                  accessibilityRole="button"
-                  accessibilityLabel="Subir foto o PDF"
-                  testID="factura-attach"
-                >
-                  {busy ? <ActivityIndicator color={colors.primary} /> : <Feather name="upload" size={16} color={colors.text} />}
-                  <Text style={[isDesktop ? styles.attachText : styles.attachTextPhone, { color: colors.text }]}>Subir foto o PDF</Text>
-                </PressableScale>
-              </View>
-            )}
-            <Text style={[styles.hint, { color: colors.textMuted }]}>
-              Privado, máximo 10 MB. Los productos se buscan solo cuando tú lo pides en el paso Productos. La foto es opcional.
-            </Text>
+              )}
+              <Text style={[styles.hint, { color: colors.textMuted }]}>Privado · máx. 10 MB · se lee solo si lo pides</Text>
+            </View>
           </View>
 
-          <Text style={[styles.section, { color: colors.primary }]}>DATOS DE LA FACTURA</Text>
-          <View style={styles.field}>
-            <View style={styles.supplierHeaderRow}>
-              <View style={styles.supplierMeta}>
+          <View style={styles.bloque}>
+            <Text style={[styles.section, { color: colors.textMuted }]}>DATOS DE LA FACTURA</Text>
+            <View style={[styles.card, styles.cardCampos, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+              <View style={styles.field}>
                 <Text style={[styles.label, { color: colors.textMuted }]}>Proveedor</Text>
+                <View
+                  style={[
+                    styles.selector,
+                    { borderColor: errors.proveedorNombre ? colors.danger : colors.border, backgroundColor: colors.bg },
+                  ]}
+                >
+                  <TextInput
+                    style={[styles.selectorInput, { color: colors.text }]}
+                    value={draft.proveedorNombre}
+                    testID="factura-field-proveedorNombre"
+                    accessibilityLabel="Proveedor"
+                    onChangeText={setProveedorNombre}
+                    placeholder="Escribe o elige un proveedor"
+                    placeholderTextColor={colors.textMuted}
+                    autoCorrect={false}
+                  />
+                  <PressableScale
+                    onPress={abrirProveedorPicker}
+                    disabled={state.closed}
+                    dimmed={state.closed}
+                    style={[styles.selectorBtn, { borderLeftColor: colors.border }]}
+                    accessibilityRole="button"
+                    accessibilityLabel={hasSelectedSupplier ? 'Cambiar proveedor existente' : 'Elegir proveedor existente'}
+                    testID="factura-elegir-proveedor"
+                  >
+                    <Feather name="users" size={14} color={colors.primary} />
+                    <Text style={[styles.secondaryText, { color: colors.primary }]}>
+                      {hasSelectedSupplier ? 'Cambiar' : 'Elegir'}
+                    </Text>
+                  </PressableScale>
+                </View>
                 {hasSelectedSupplier ? (
-                  <Text testID="factura-proveedor-codigo" style={[styles.supplierCode, { color: colors.primary }]} numberOfLines={1}>
+                  <Text testID="factura-proveedor-codigo" style={[styles.supplierCode, { color: colors.textMuted }]} numberOfLines={1}>
                     {`Registrado · ${proveedorCodigoTrim}`}
                   </Text>
                 ) : null}
-              </View>
-              <PressableScale
-                onPress={abrirProveedorPicker}
-                disabled={state.closed}
-                dimmed={state.closed}
-                style={[styles.secondaryBtn, { borderColor: colors.primary, backgroundColor: colors.primaryFaded }]}
-                accessibilityRole="button"
-                accessibilityLabel={hasSelectedSupplier ? 'Cambiar proveedor existente' : 'Elegir proveedor existente'}
-                testID="factura-elegir-proveedor"
-              >
-                <Feather name="users" size={14} color={colors.primary} />
-                <Text style={[styles.secondaryText, { color: colors.primary }]}>
-                  {hasSelectedSupplier ? 'Cambiar' : 'Elegir proveedor'}
-                </Text>
-              </PressableScale>
-            </View>
-            <TextInput
-              style={[
-                styles.input,
-                { color: colors.text, borderColor: errors.proveedorNombre ? colors.danger : colors.border, backgroundColor: colors.surface },
-              ]}
-              value={draft.proveedorNombre}
-              testID="factura-field-proveedorNombre"
-              accessibilityLabel="Proveedor"
-              onChangeText={setProveedorNombre}
-              placeholder="Escribe o elige un proveedor"
-              placeholderTextColor={colors.textMuted}
-              autoCorrect={false}
-            />
-            {errors.proveedorNombre ? <Text style={[styles.error, { color: colors.danger }]}>{errors.proveedorNombre}</Text> : null}
-            {proveedorLeido ? (
-              <Text testID="factura-leido-proveedorNombre" style={[styles.leido, { color: colors.primary }]}>
-                {proveedorLeido}
-              </Text>
-            ) : null}
-          </View>
-          <View style={isDesktop ? styles.fieldRow : styles.fieldStack}>
-            <View style={isDesktop ? styles.flex : undefined}>
-              <Field label="Número de factura" testID="factura-field-numeroDocumento" value={draft.numeroDocumento} error={errors.numeroDocumento} leido={notaLeida(valorLeido(leida, 'numeroDocumento'), draft.numeroDocumento)} onChangeText={t => setField('numeroDocumento', t)} />
-            </View>
-            <View style={isDesktop ? styles.flex : undefined}>
-              <View style={styles.field}>
-                <Text style={[styles.label, { color: colors.textMuted }]}>Fecha</Text>
-                <PressableScale
-                  onPress={() => setFechaPickerAbierto(true)}
-                  style={[
-                    styles.dateBtn,
-                    { borderColor: errors.fechaDocumento ? colors.danger : colors.border, backgroundColor: colors.surface },
-                  ]}
-                  accessibilityRole="button"
-                  accessibilityLabel="Seleccionar fecha en calendario"
-                  testID="factura-fecha-calendario"
-                >
-                  <TextInput
-                    style={[styles.dateInputText, { color: colors.text }]}
-                    value={draft.fechaDocumento}
-                    testID="factura-field-fechaDocumento"
-                    accessibilityLabel="Fecha"
-                    onChangeText={t => setField('fechaDocumento', t)}
-                    placeholder="Seleccionar fecha"
-                    placeholderTextColor={colors.textMuted}
-                    showSoftInputOnFocus={false}
-                    caretHidden
-                    pointerEvents="none"
-                  />
-                  <Feather name="calendar" size={16} color={colors.primary} />
-                </PressableScale>
-                {errors.fechaDocumento ? <Text style={[styles.error, { color: colors.danger }]}>{errors.fechaDocumento}</Text> : null}
-                {notaLeida(valorLeido(leida, 'fechaEmision'), draft.fechaDocumento) ? (
-                  <Text testID="factura-leido-fechaDocumento" style={[styles.leido, { color: colors.primary }]}>
-                    {notaLeida(valorLeido(leida, 'fechaEmision'), draft.fechaDocumento)}
+                {errors.proveedorNombre ? <Text style={[styles.error, { color: colors.danger }]}>{errors.proveedorNombre}</Text> : null}
+                {proveedorLeido ? (
+                  <Text testID="factura-leido-proveedorNombre" style={[styles.leido, { color: colors.primary }]}>
+                    {proveedorLeido}
                   </Text>
                 ) : null}
               </View>
+              <View style={isDesktop ? styles.fieldRow : styles.fieldStack}>
+                <View style={isDesktop ? styles.flex : undefined}>
+                  <Field label="Número de factura" testID="factura-field-numeroDocumento" value={draft.numeroDocumento} error={errors.numeroDocumento} leido={notaLeida(valorLeido(leida, 'numeroDocumento'), draft.numeroDocumento)} onChangeText={t => setField('numeroDocumento', t)} />
+                </View>
+                <View style={isDesktop ? styles.flex : undefined}>
+                  <View style={styles.field}>
+                    <Text style={[styles.label, { color: colors.textMuted }]}>Fecha</Text>
+                    <PressableScale
+                      onPress={() => setFechaPickerAbierto(true)}
+                      style={[
+                        styles.dateBtn,
+                        { borderColor: errors.fechaDocumento ? colors.danger : colors.border, backgroundColor: colors.bg },
+                      ]}
+                      accessibilityRole="button"
+                      accessibilityLabel="Seleccionar fecha en calendario"
+                      testID="factura-fecha-calendario"
+                    >
+                      <TextInput
+                        style={[styles.dateInputText, { color: colors.text }]}
+                        value={draft.fechaDocumento}
+                        testID="factura-field-fechaDocumento"
+                        accessibilityLabel="Fecha"
+                        onChangeText={t => setField('fechaDocumento', t)}
+                        placeholder="Seleccionar fecha"
+                        placeholderTextColor={colors.textMuted}
+                        showSoftInputOnFocus={false}
+                        caretHidden
+                        pointerEvents="none"
+                      />
+                      <Feather name="calendar" size={16} color={colors.primary} />
+                    </PressableScale>
+                    {errors.fechaDocumento ? <Text style={[styles.error, { color: colors.danger }]}>{errors.fechaDocumento}</Text> : null}
+                    {notaLeida(valorLeido(leida, 'fechaEmision'), draft.fechaDocumento) ? (
+                      <Text testID="factura-leido-fechaDocumento" style={[styles.leido, { color: colors.primary }]}>
+                        {notaLeida(valorLeido(leida, 'fechaEmision'), draft.fechaDocumento)}
+                      </Text>
+                    ) : null}
+                  </View>
+                </View>
+              </View>
+              {completables.length > 0 ? (
+                <PressableScale onPress={pedirCompletarVacios} style={[styles.secondaryBtn, { borderColor: colors.primary, backgroundColor: colors.primaryFaded }]} accessibilityRole="button" testID="factura-completar-leido">
+                  <Feather name="check" size={14} color={colors.primary} />
+                  <Text style={[styles.secondaryText, { color: colors.primary }]}>Completar con lo leído</Text>
+                </PressableScale>
+              ) : null}
             </View>
           </View>
-          {completables.length > 0 ? (
-            <PressableScale onPress={pedirCompletarVacios} style={[styles.secondaryBtn, { borderColor: colors.primary, backgroundColor: colors.primaryFaded }]} accessibilityRole="button" testID="factura-completar-leido">
-              <Feather name="check" size={14} color={colors.primary} />
-              <Text style={[styles.secondaryText, { color: colors.primary }]}>Completar con lo leído</Text>
-            </PressableScale>
-          ) : null}
 
-          <View style={[styles.disclosureBlock, { borderTopColor: colors.border }]}>
+          <View style={styles.disclosureBlock}>
             <PressableScale
               onPress={alternarMasDatos}
               style={[styles.disclosureToggle, { borderColor: colors.border, backgroundColor: colors.surface }]}
@@ -994,7 +1018,7 @@ function EditorBody(props: FacturaProveedorEditorProps & { controller: EditorCon
 
                 {manualAbierto ? (
                   <View style={styles.manualSection}>
-                    <Text style={[styles.section, { color: colors.primary }]}>{`PRODUCTOS A MANO (${draft.lineas.length})`}</Text>
+                    <Text style={[styles.section, { color: colors.textMuted }]}>{`PRODUCTOS A MANO (${draft.lineas.length})`}</Text>
                     {errors.lineas ? <Text style={[styles.error, { color: colors.danger }]}>{errors.lineas}</Text> : null}
                     {draft.lineas.map((linea, index) => {
                       const id = `factura-linea-${index}`;
@@ -1046,7 +1070,7 @@ function EditorBody(props: FacturaProveedorEditorProps & { controller: EditorCon
           ) : null}
         </ScrollView>
 
-        <View style={[styles.footer, { borderTopColor: colors.border, backgroundColor: colors.bg }]}>
+        <View style={[styles.footer, { borderTopColor: colors.border, backgroundColor: colors.bg, paddingBottom: Math.max(12, insets.bottom) }]}>
           <View style={[styles.footerInner, isDesktop && styles.desktopInner]}>
             <PressableScale
               onPress={handleDiscard}
@@ -1132,57 +1156,67 @@ function EditorBody(props: FacturaProveedorEditorProps & { controller: EditorCon
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, padding: 24 },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 8, borderBottomWidth: 0.5 },
+  header: { paddingLeft: 8, paddingRight: 16, paddingVertical: 8, gap: 4, borderBottomWidth: 0.5 },
+  headerRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  headerEstado: { flexDirection: 'row', paddingLeft: 52 },
   backBtn: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   headerText: { flex: 1, minWidth: 0, gap: 2 },
   title: { fontSize: scaleFont(15), fontFamily: 'JetBrainsMono_700Bold' },
-  avisos: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 4, gap: 6 },
+  avisos: { paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 0.5 },
+  avisosInner: { gap: 8 },
   desktopInner: { maxWidth: 720, width: '100%', alignSelf: 'center' },
   oculto: { display: 'none' },
-  scroll: { padding: 16, gap: 12, paddingBottom: 32 },
-  section: { fontSize: scaleFont(11), fontFamily: 'JetBrainsMono_700Bold', letterSpacing: 1, marginTop: 6 },
-  card: { borderWidth: 0.5, borderRadius: 12, padding: 12, gap: 10 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  scroll: { padding: 16, gap: 16, paddingBottom: 24 },
+  bloque: { gap: 8 },
+  section: { fontSize: scaleFont(11), fontFamily: 'JetBrainsMono_700Bold', letterSpacing: 1 },
+  card: { borderWidth: 1, borderRadius: 12, padding: 12, gap: 8 },
+  cardCampos: { gap: 12 },
+  docRow: { minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1, borderRadius: 12, padding: 8 },
+  docTexts: { flex: 1, minWidth: 0, gap: 2 },
   docActionsRow: { flexDirection: 'row', alignItems: 'stretch', gap: 8, flexWrap: 'wrap' },
-  actionsWrap: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
+  actionsRow: { flexDirection: 'row', alignItems: 'stretch', gap: 8 },
+  actionBtn: { flex: 1, minHeight: 52, alignItems: 'center', justifyContent: 'center', gap: 4, borderWidth: 1, borderRadius: 12, paddingHorizontal: 4, paddingVertical: 8 },
+  actionBtnWide: { flex: 1.3, minHeight: 52, alignItems: 'center', justifyContent: 'center', gap: 4, borderWidth: 1, borderRadius: 12, paddingHorizontal: 4, paddingVertical: 8 },
+  actionText: { fontSize: scaleFont(12), fontFamily: 'JetBrainsMono_500Medium' },
   fieldRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
   fieldStack: { gap: 12 },
   field: { gap: 4 },
-  supplierHeaderRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' },
-  supplierMeta: { flex: 1, minWidth: 120, gap: 2 },
-  supplierCode: { fontSize: scaleFont(11), fontFamily: 'JetBrainsMono_500Medium' },
-  label: { fontSize: scaleFont(11), fontFamily: 'JetBrainsMono_500Medium' },
-  input: { minHeight: 44, fontSize: scaleFont(14), fontFamily: 'JetBrainsMono_400Regular', borderWidth: 0.5, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 },
-  dateBtn: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 0.5, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 },
+  selector: { minHeight: 44, flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 12, overflow: 'hidden' },
+  selectorInput: { flex: 1, minWidth: 0, minHeight: 44, fontSize: scaleFont(14), fontFamily: 'JetBrainsMono_400Regular', paddingHorizontal: 12, paddingVertical: 8 },
+  selectorBtn: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, borderLeftWidth: 1 },
+  supplierCode: { fontSize: scaleFont(12), lineHeight: scaleFont(17), fontFamily: 'JetBrainsMono_500Medium' },
+  label: { fontSize: scaleFont(12), fontFamily: 'JetBrainsMono_500Medium' },
+  input: { minHeight: 44, fontSize: scaleFont(14), fontFamily: 'JetBrainsMono_400Regular', borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8 },
+  dateBtn: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8 },
   dateInputText: { flex: 1, fontSize: scaleFont(14), fontFamily: 'JetBrainsMono_400Regular', padding: 0 },
   inputMultiline: { minHeight: 64, textAlignVertical: 'top' },
-  error: { fontSize: scaleFont(11), fontFamily: 'JetBrainsMono_400Regular' },
-  hint: { fontSize: scaleFont(11), fontFamily: 'JetBrainsMono_400Regular', lineHeight: scaleFont(16) },
-  banner: { borderWidth: 0.5, borderRadius: 12, padding: 12, gap: 8 },
+  error: { fontSize: scaleFont(12), lineHeight: scaleFont(17), fontFamily: 'JetBrainsMono_400Regular' },
+  hint: { fontSize: scaleFont(12), fontFamily: 'JetBrainsMono_400Regular', lineHeight: scaleFont(17) },
+  banner: { borderWidth: 1, borderRadius: 12, padding: 12, gap: 8 },
   bannerText: { fontSize: scaleFont(12), fontFamily: 'JetBrainsMono_500Medium', lineHeight: scaleFont(17) },
-  bannerBtn: { minHeight: 44, borderWidth: 0.5, borderRadius: 10, paddingVertical: 8, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center' },
+  bannerBtn: { minHeight: 44, borderWidth: 1, borderRadius: 12, paddingVertical: 8, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center' },
   bannerBtnText: { fontSize: scaleFont(12), fontFamily: 'JetBrainsMono_700Bold' },
-  docName: { flex: 1, fontSize: scaleFont(13), fontFamily: 'JetBrainsMono_500Medium' },
-  secondaryBtn: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 0.5, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 },
+  docName: { fontSize: scaleFont(14), lineHeight: scaleFont(20), fontFamily: 'JetBrainsMono_700Bold' },
+  secondaryBtn: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8 },
   secondaryText: { fontSize: scaleFont(12), fontFamily: 'JetBrainsMono_500Medium' },
-  attachBtn: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10 },
-  attachBtnPhone: { minHeight: 56, flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 4, borderWidth: 1, borderRadius: 12, paddingHorizontal: 8, paddingVertical: 10 },
-  attachText: { fontSize: scaleFont(13), fontFamily: 'JetBrainsMono_700Bold', textAlign: 'center' },
+  attachBtn: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8 },
+  attachBtnPhone: { minHeight: 56, flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 4, borderWidth: 1, borderRadius: 12, paddingHorizontal: 8, paddingVertical: 8 },
+  attachText: { fontSize: scaleFont(14), fontFamily: 'JetBrainsMono_700Bold', textAlign: 'center' },
   attachTextPhone: { fontSize: scaleFont(12), fontFamily: 'JetBrainsMono_700Bold', textAlign: 'center' },
-  disclosureBlock: { borderTopWidth: 0.5, paddingTop: 12, gap: 12 },
-  disclosureToggle: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 0.5, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10 },
+  disclosureBlock: { gap: 12 },
+  disclosureToggle: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8 },
   masDatosBody: { gap: 12 },
-  manualSection: { gap: 10 },
-  preview: { width: '100%', height: 160, borderRadius: 8 },
-  miniatura: { gap: 4 },
-  leido: { fontSize: scaleFont(11), fontFamily: 'JetBrainsMono_500Medium', lineHeight: scaleFont(16) },
-  pillRevision: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 0.5, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3 },
+  manualSection: { gap: 8 },
+  preview: { width: '100%', height: '100%' },
+  miniatura: { width: 48, height: 48, borderRadius: 8, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+  leido: { fontSize: scaleFont(12), fontFamily: 'JetBrainsMono_500Medium', lineHeight: scaleFont(17) },
+  pillRevision: { flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 4 },
   pillRevisionTexto: { fontSize: scaleFont(11), fontFamily: 'JetBrainsMono_500Medium' },
   lineaHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   lineaTitle: { fontSize: scaleFont(13), fontFamily: 'JetBrainsMono_700Bold' },
-  footer: { padding: 12, borderTopWidth: 0.5 },
-  footerInner: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  discardBtn: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 0.5, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12 },
-  saveBtn: { minHeight: 44, flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: 12, paddingVertical: 12 },
+  footer: { paddingHorizontal: 16, paddingTop: 12, borderTopWidth: 0.5 },
+  footerInner: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  discardBtn: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8 },
+  saveBtn: { minHeight: 48, flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: 12, paddingVertical: 8 },
   saveText: { fontSize: scaleFont(14), fontFamily: 'JetBrainsMono_700Bold' },
 });

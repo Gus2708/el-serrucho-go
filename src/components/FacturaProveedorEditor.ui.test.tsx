@@ -136,7 +136,7 @@ describe('photo camera entry integration', () => {
     await act(async () => fotoProps().onCapturada(fotoResultado));
     await settle();
     expect(backend.bucket.upload).toHaveBeenCalledTimes(1);
-    expect(screen.getByText('captura.pdf')).toBeTruthy();
+    expect(screen.getByText('PDF de la factura')).toBeTruthy();
     expect(fotoProps().visible).toBe(false);
     expect(backend.rpc).not.toHaveBeenCalled();
   });
@@ -535,7 +535,7 @@ describe('adjunto opcional y entrada manual', () => {
     const uploadedPath = backend.bucket.upload.mock.calls[0][0] as string;
     expect(uploadedPath.startsWith(`${OWNER_A}/${facturaId}/`)).toBe(true);
     expect(uploadedPath.endsWith('.pdf')).toBe(true);
-    expect(screen.getByText('factura-norte.pdf')).toBeTruthy();
+    expect(screen.getByText('PDF de la factura')).toBeTruthy();
 
     await pressText('Guardar y continuar');
     await settle();
@@ -641,7 +641,7 @@ describe('compact invoice targets', () => {
   it('gives every attachment action a minimum 44-point touch target', async () => {
     await openSaved();
     for (const id of ['factura-ver-documento', 'factura-replace', 'factura-quitar-documento']) {
-      expect(screen.getByTestId(id)).toHaveStyle({ minHeight: 44 });
+      expect(StyleSheet.flatten(screen.getByTestId(id).props.style).minHeight).toBeGreaterThanOrEqual(44);
     }
   });
 
@@ -944,7 +944,7 @@ describe('paso Factura: entrada guiada', () => {
     expect(screen.queryByText(/solo se guarda/)).toBeNull();
     expect(screen.queryByText(/No se lee ni se crea ninguna compra/)).toBeNull();
     expect(screen.queryByText(/paso Leer/i)).toBeNull();
-    expect(screen.getByText(/solo cuando tú lo pides en el paso Productos/)).toBeTruthy();
+    expect(screen.getByText(/se lee solo si lo pides/)).toBeTruthy();
   });
 
   it('la entrada manual guardada dice dónde registrar la compra y sigue pudiéndose abrir la revisión', async () => {
@@ -1080,7 +1080,7 @@ describe('visor del documento (puente con el editor)', () => {
     await press(screen.getByTestId('factura-visor-cerrar'));
 
     expect(screen.queryByTestId('factura-visor')).toBeNull();
-    expect(screen.getByText('Toca para ampliar')).toBeTruthy();
+    expect(screen.getByText('Toca para ver')).toBeTruthy();
     await press(screen.getByTestId('factura-documento-miniatura'));
     await settle();
 
@@ -1725,5 +1725,36 @@ describe('selector de fecha con calendario', () => {
     await press(screen.getByTestId('date-picker-today'));
     expect(screen.queryByTestId('date-picker-modal')).toBeNull();
     expect(value('Fecha')).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+});
+
+describe('rediseño: tarjeta del documento y señal de revisión', () => {
+  const UUID_NAME = '8376b9e6-d753-44e2-9f1a-3c2b1a0d4e5f.jpg';
+
+  it('titles an image document "Foto de la factura" and never shows the raw UUID file name', async () => {
+    await openSavedImagen({ documento_nombre: UUID_NAME });
+
+    expect(screen.getByText('Foto de la factura')).toBeTruthy();
+    expect(screen.getByText('Toca para ver')).toBeTruthy();
+    expect(screen.queryByText(UUID_NAME)).toBeNull();
+  });
+
+  it('titles a PDF document "PDF de la factura"', async () => {
+    await openSaved(true, { documento_nombre: UUID_NAME.replace('.jpg', '.pdf') });
+
+    expect(screen.getByText('PDF de la factura')).toBeTruthy();
+    expect(screen.queryByText(/8376b9e6/)).toBeNull();
+  });
+
+  it('shows the unsaved-products signal inside the header, not in a bar over the scroll content', async () => {
+    await openReview();
+    expect(screen.queryByTestId('factura-revision-pill')).toBeNull();
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('revision-stub'));
+    });
+
+    const pill = screen.getByTestId('factura-revision-pill');
+    expect(pill).toHaveTextContent('Productos sin guardar');
+    expect(within(screen.getByTestId('factura-header')).getByTestId('factura-revision-pill')).toBe(pill);
   });
 });

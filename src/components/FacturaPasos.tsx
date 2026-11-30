@@ -33,12 +33,14 @@ export function FacturaPasos({ seleccionado, onSeleccionar, deshabilitados = [] 
   const { colors } = useTheme();
   const pasoActivo = normalizarPaso(seleccionado);
   const bloqueados = new Set<PasoVisible>(deshabilitados.map(normalizarPaso));
+  const indiceActivo = PASOS.findIndex(({ paso }) => paso === pasoActivo);
 
   return (
     <View style={[styles.pasos, { backgroundColor: colors.surface, borderBottomColor: colors.border }]}>
       {PASOS.map(({ paso, nombre }, index) => {
         const activo = paso === pasoActivo;
         const bloqueado = bloqueados.has(paso);
+        const hecho = !activo && !bloqueado && index < indiceActivo;
         let tinteBordeNumero = colors.textMuted;
         let colorNumero = colors.text;
         let colorNombre = colors.text;
@@ -50,6 +52,9 @@ export function FacturaPasos({ seleccionado, onSeleccionar, deshabilitados = [] 
           colorNombre = colors.text;
           fondoSegmento = colors.primaryFaded;
           bordeSegmento = colors.primary;
+        } else if (hecho) {
+          tinteBordeNumero = colors.success;
+          colorNumero = colors.success;
         } else if (bloqueado) {
           tinteBordeNumero = colors.border;
           colorNumero = colors.textMuted;
@@ -77,7 +82,11 @@ export function FacturaPasos({ seleccionado, onSeleccionar, deshabilitados = [] 
                 { borderColor: tinteBordeNumero, backgroundColor: activo ? colors.primary : 'transparent' },
               ]}
             >
-              <Text style={[styles.numeroTexto, { color: colorNumero }]}>{index + 1}</Text>
+              {hecho ? (
+                <Feather name="check" size={12} color={colorNumero} />
+              ) : (
+                <Text style={[styles.numeroTexto, { color: colorNumero }]}>{index + 1}</Text>
+              )}
             </View>
             <Text style={[styles.nombre, { color: colorNombre }, activo && styles.nombreActivo]} numberOfLines={1}>
               {nombre}
@@ -116,23 +125,23 @@ export function FacturaEstadoPill({ texto, tono = 'neutro' }: FacturaEstadoPillP
 }
 
 const styles = StyleSheet.create({
-  pasos: { flexDirection: 'row', gap: 6, paddingHorizontal: 12, paddingVertical: 6, borderBottomWidth: 0.5 },
+  pasos: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingVertical: 8, borderBottomWidth: 0.5 },
   paso: {
     flex: 1,
     minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 8,
     paddingHorizontal: 8,
-    paddingVertical: 6,
+    paddingVertical: 8,
     borderWidth: 1,
-    borderRadius: 10,
+    borderRadius: 12,
   },
   numero: { width: 20, height: 20, borderRadius: 10, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   numeroTexto: { fontSize: scaleFont(11), fontFamily: 'JetBrainsMono_700Bold', fontVariant: ['tabular-nums'] },
   nombre: { fontSize: scaleFont(12), fontFamily: 'JetBrainsMono_500Medium', flexShrink: 1 },
   nombreActivo: { fontFamily: 'JetBrainsMono_700Bold' },
-  pill: { flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 0.5, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3 },
+  pill: { flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 4 },
   pillTexto: { fontSize: scaleFont(11), fontFamily: 'JetBrainsMono_500Medium' },
 });
