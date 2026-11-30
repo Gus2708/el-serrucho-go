@@ -144,6 +144,92 @@ export function BotonDespliegue({ testID, label, abierto, onPress, bordered = fa
   );
 }
 
+interface OpcionSegmento<T extends string> {
+  valor: T;
+  testID: string;
+  label: string;
+}
+
+/**
+ * Equal-width choice group in one bordered frame: the selected segment is gold (text, check icon and weight, never
+ * colour alone). Used for yes/no answers, short choice lists and the product filters.
+ */
+export function Segmentado<T extends string>(props: {
+  opciones: ReadonlyArray<OpcionSegmento<T>>;
+  seleccionado: T | null;
+  onChange: (valor: T) => void;
+  disabled?: boolean;
+  accessibilityLabel?: string;
+}): React.JSX.Element {
+  const { colors } = useTheme();
+  const { opciones, seleccionado, onChange, disabled = false, accessibilityLabel } = props;
+  return (
+    <View accessibilityRole="radiogroup" accessibilityLabel={accessibilityLabel} style={[styles.segmentado, { borderColor: colors.border, backgroundColor: colors.surface }]}>
+      {opciones.map(({ valor, testID, label }, indice) => {
+        const activo = seleccionado === valor;
+        let colorTexto = colors.text;
+        if (disabled) colorTexto = colors.textMuted;
+        else if (activo) colorTexto = colors.primary;
+        return (
+          <Pressable
+            key={testID}
+            testID={testID}
+            accessibilityRole="button"
+            accessibilityLabel={label}
+            accessibilityState={{ disabled, selected: activo }}
+            disabled={disabled}
+            onPress={() => onChange(valor)}
+            style={({ pressed }) => [
+              styles.segmento,
+              indice > 0 && { borderLeftWidth: 1, borderLeftColor: colors.border },
+              { backgroundColor: activo && !disabled ? colors.primaryFaded : 'transparent', opacity: !disabled && pressed ? 0.7 : 1 },
+            ]}
+          >
+            {activo ? <Feather name="check" size={14} color={colorTexto} /> : null}
+            <Text style={[styles.botonTexto, { color: colorTexto }]}>{label}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+/** Surface block: 1px border, radius 12, padding 12, gap 8. */
+export function Tarjeta({ testID, children, tone = 'default' }: { testID?: string; children: React.ReactNode; tone?: 'default' | 'warning' }): React.JSX.Element {
+  const { colors } = useTheme();
+  return (
+    <View testID={testID} style={[styles.tarjeta, { borderColor: tone === 'warning' ? colors.warning : colors.border, backgroundColor: colors.surface }]}>
+      {children}
+    </View>
+  );
+}
+
+/** One row of a card: a 1px rule above it, then its content with 8 px between lines. */
+export function FilaAjuste({ testID, children }: { testID?: string; children: React.ReactNode }): React.JSX.Element {
+  const { colors } = useTheme();
+  return (
+    <View testID={testID} style={[styles.filaAjuste, { borderTopColor: colors.border }]}>
+      {children}
+    </View>
+  );
+}
+
+/** Section label: small uppercase muted text; a pending count turns it into a warning. */
+export function EtiquetaSeccion({ children, pendientes = 0, testID }: { children: string; pendientes?: number; testID?: string }): React.JSX.Element {
+  const { colors } = useTheme();
+  return (
+    <View style={styles.etiquetaFila}>
+      <Text testID={testID} style={[styles.etiquetaSeccion, { color: colors.textMuted }]}>{children}</Text>
+      {pendientes > 0 ? (
+        <View style={styles.etiquetaPendiente}>
+          <Feather name="alert-circle" size={12} color={colors.warning} />
+          <Text style={[styles.etiquetaSeccion, { color: colors.warning }]}>{`Faltan ${pendientes}`}</Text>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 export function Entrada(props: {
   testID: string;
   label: string;
@@ -175,11 +261,11 @@ export function Entrada(props: {
 
 type TonoTexto = 'text' | 'muted' | 'danger' | 'warning' | 'success' | 'primary';
 
-export function Texto({ testID, children, tone = 'text', small = false, live = false }: { testID?: string; children: React.ReactNode; tone?: TonoTexto; small?: boolean; live?: boolean }): React.JSX.Element {
+export function Texto({ testID, children, tone = 'text', small = false, live = false, lines }: { testID?: string; children: React.ReactNode; tone?: TonoTexto; small?: boolean; live?: boolean; lines?: number }): React.JSX.Element {
   const { colors } = useTheme();
   const color = { text: colors.text, muted: colors.textMuted, danger: colors.danger, warning: colors.warning, success: colors.success, primary: colors.primary }[tone];
   return (
-    <Text testID={testID} accessibilityLiveRegion={live ? 'polite' : undefined} style={[small ? styles.chico : styles.texto, { color }]}>
+    <Text testID={testID} numberOfLines={lines} accessibilityLiveRegion={live ? 'polite' : undefined} style={[small ? styles.chico : styles.texto, { color }]}>
       {children}
     </Text>
   );
@@ -253,21 +339,31 @@ export function CampoCorregible(props: {
   );
 }
 
-/** Yes / No buttons for a three-state decision; no button selected means "not decided". */
-export function Triestado(props: { base: string; label: string; valor: boolean | null; onChange: (valor: boolean) => void }): React.JSX.Element {
-  const { base, label, valor, onChange } = props;
-  let estado = 'Sin definir';
-  if (valor === true) estado = 'Sí';
-  else if (valor === false) estado = 'No';
+/** Yes / No answer for a three-state decision; no segment selected means "not decided" and the row says "Falta". */
+export function Triestado(props: { base: string; label: string; valor: boolean | null; onChange: (valor: boolean) => void; ayuda?: string }): React.JSX.Element {
+  const { colors } = useTheme();
+  const { base, label, valor, onChange, ayuda } = props;
   return (
     <View style={styles.triestado}>
       <View style={styles.triestadoEtiqueta}>
         <Texto>{label}</Texto>
-        <Texto small tone={valor === null ? 'warning' : 'muted'}>{estado}</Texto>
+        {valor === null ? (
+          <View style={styles.marcaFalta}>
+            <Feather name="alert-circle" size={12} color={colors.warning} />
+            <Texto small tone="warning">Falta</Texto>
+          </View>
+        ) : null}
       </View>
-      <View style={styles.fila}>
-        <Boton testID={`${base}-si`} label="Sí" selected={valor === true} onPress={() => onChange(true)} />
-        <Boton testID={`${base}-no`} label="No" selected={valor === false} onPress={() => onChange(false)} />
+      <View style={styles.triestadoControl}>
+        <Segmentado
+          accessibilityLabel={ayuda ?? label}
+          seleccionado={valor === null ? null : valor ? 'si' : 'no'}
+          onChange={opcion => onChange(opcion === 'si')}
+          opciones={[
+            { valor: 'si', testID: `${base}-si`, label: 'Sí' },
+            { valor: 'no', testID: `${base}-no`, label: 'No' },
+          ]}
+        />
       </View>
     </View>
   );
@@ -436,6 +532,8 @@ const PREGUNTAS_COMPRA: ReadonlyArray<{ campo: DecisionCabecera; label: string; 
   { campo: 'recepcionCompleta', label: '¿Recibiste toda la mercancía?', ayuda: 'Confirma que recibiste toda la mercancía antes de continuar.' },
 ];
 
+const AYUDA_TIPO_DOCUMENTO = 'Nota de entrega: costo + 30 %. Factura: costo + 30 % y luego + 16 % de IVA. Solo sugiere un precio de venta; no cambia los impuestos ni los costos del documento.';
+
 const TIPOS_DOCUMENTO: ReadonlyArray<{ valor: TipoDocumento | null; testID: string; label: string }> = [
   { valor: 'factura', testID: 'revision-tipo-factura', label: 'Factura' },
   { valor: 'nota_entrega', testID: 'revision-tipo-nota_entrega', label: 'Nota de entrega' },
@@ -506,51 +604,65 @@ export function ResumenCabecera(props: { efectiva: FacturaEfectiva; calculo: Cal
 
 /** The two answers the calculation cannot guess: the document type and whether prices already include VAT. */
 export function PreguntasDocumento(props: { tipoDocumento: TipoDocumento | null; precioIncluyeIva: boolean | null; onEditar: OnEditar }): React.JSX.Element {
-  const { colors } = useTheme();
   const { tipoDocumento, precioIncluyeIva, onEditar } = props;
   const [cambiar, setCambiar] = useState(false);
   if (tipoDocumento !== null && precioIncluyeIva !== null && !cambiar) {
     return (
-      <View testID="revision-preguntas-resumen" style={[styles.resumenInline, { borderColor: colors.border, backgroundColor: colors.surface }]}>
-        <View style={styles.resumenTexto}>
-          <Texto>{`${tipoDocumento === 'factura' ? 'Factura' : 'Nota de entrega'} · precios ${precioIncluyeIva ? 'con' : 'sin'} IVA`}</Texto>
+      <FilaAjuste>
+        <View testID="revision-preguntas-resumen" style={styles.filaResumen}>
+          <View style={styles.textoResumen}>
+            <Texto>{`${tipoDocumento === 'factura' ? 'Factura' : 'Nota de entrega'} · precios ${precioIncluyeIva ? 'con' : 'sin'} IVA`}</Texto>
+          </View>
+          <Boton testID="revision-preguntas-cambiar" label="Cambiar" onPress={() => setCambiar(true)} />
         </View>
-        <Boton testID="revision-preguntas-cambiar" label="Cambiar" onPress={() => setCambiar(true)} />
-      </View>
+      </FilaAjuste>
     );
   }
   return (
-    <View style={styles.seccion}>
-      <Texto tone="primary">¿Es factura o nota de entrega?</Texto>
-      <Texto small tone="muted">Nota de entrega: costo + 30 %. Factura: costo + 30 % y luego + 16 % de IVA. Solo sugiere un precio de venta; no cambia los impuestos ni los costos del documento.</Texto>
-      <View style={styles.fila}>
-        {TIPOS_DOCUMENTO.map(({ valor, testID, label }) => (
-          <Boton key={testID} testID={testID} label={label} selected={tipoDocumento === valor} onPress={() => onEditar({ tipo: 'tipo_documento', valor })} />
-        ))}
-      </View>
-      <Texto testID="revision-tipo-estado" small tone={tipoDocumento === null ? 'warning' : 'muted'}>
-        {tipoDocumento === null ? 'Tipo de documento sin definir: no hay precio sugerido.' : `Tipo de documento: ${tipoDocumento === 'factura' ? 'factura' : 'nota de entrega'}.`}
-      </Texto>
-      <Texto tone="primary">¿Los precios incluyen IVA?</Texto>
-      <Triestado base="revision-decision-precioIncluyeIva" label="Los precios del documento" valor={precioIncluyeIva} onChange={valor => onEditar({ tipo: 'decision_cabecera', campo: 'precioIncluyeIva', valor })} />
+    <>
+      <FilaAjuste>
+        <FilaPregunta pendiente={tipoDocumento === null}>¿Es factura o nota de entrega?</FilaPregunta>
+        <Segmentado
+          accessibilityLabel={AYUDA_TIPO_DOCUMENTO}
+          seleccionado={tipoDocumento ?? 'sin_definir'}
+          onChange={opcion => onEditar({ tipo: 'tipo_documento', valor: opcion === 'sin_definir' ? null : opcion })}
+          opciones={TIPOS_DOCUMENTO.map(({ valor, testID, label }) => ({ valor: valor ?? 'sin_definir', testID, label }))}
+        />
+        <Texto testID="revision-tipo-estado" small tone={tipoDocumento === null ? 'warning' : 'muted'}>
+          {tipoDocumento === null ? 'Tipo de documento sin definir: no hay precio sugerido.' : `Tipo de documento: ${tipoDocumento === 'factura' ? 'factura' : 'nota de entrega'}.`}
+        </Texto>
+      </FilaAjuste>
+      <FilaAjuste>
+        <Triestado base="revision-decision-precioIncluyeIva" label="¿Los precios incluyen IVA?" valor={precioIncluyeIva} onChange={valor => onEditar({ tipo: 'decision_cabecera', campo: 'precioIncluyeIva', valor })} />
+      </FilaAjuste>
       {cambiar && tipoDocumento !== null && precioIncluyeIva !== null ? <Boton testID="revision-preguntas-listo" label="Listo" onPress={() => setCambiar(false)} /> : null}
+    </>
+  );
+}
+
+/** Question text of a pending row: the warning icon pairs with the label so the state is never colour-only. */
+function FilaPregunta({ children, pendiente }: { children: string; pendiente: boolean }): React.JSX.Element {
+  const { colors } = useTheme();
+  return (
+    <View style={styles.preguntaFila}>
+      <Texto>{children}</Texto>
+      {pendiente ? <Feather name="alert-circle" size={14} color={colors.warning} /> : null}
     </View>
   );
 }
 
-/** The two confirmations that close the purchase step. */
+/** The two confirmations that close the purchase step, as compact rows of one card. */
 export function ConfirmacionesCompra(props: { decisiones: Readonly<Record<DecisionCabecera, boolean | null>>; onEditar: OnEditar }): React.JSX.Element {
   const { decisiones, onEditar } = props;
   return (
-    <View style={styles.seccion}>
+    <Tarjeta testID="revision-confirmaciones">
+      <EtiquetaSeccion pendientes={PREGUNTAS_COMPRA.filter(({ campo }) => decisiones[campo] === null).length}>Confirmaciones</EtiquetaSeccion>
       {PREGUNTAS_COMPRA.map(({ campo, label, ayuda }) => (
-        <View key={campo} style={styles.seccion}>
-          <Texto tone="primary">{label}</Texto>
-          <Texto small tone="muted">{ayuda}</Texto>
-          <Triestado base={`revision-decision-${campo}`} label="Tu respuesta" valor={decisiones[campo]} onChange={valor => onEditar({ tipo: 'decision_cabecera', campo, valor })} />
-        </View>
+        <FilaAjuste key={campo}>
+          <Triestado base={`revision-decision-${campo}`} label={label} ayuda={ayuda} valor={decisiones[campo]} onChange={valor => onEditar({ tipo: 'decision_cabecera', campo, valor })} />
+        </FilaAjuste>
       ))}
-    </View>
+    </Tarjeta>
   );
 }
 
@@ -613,7 +725,6 @@ function textoResumenIva(tasas: readonly string[]): string {
  * exempt one, for example) changes only through the separate replace-all button. Collapses to one line once answered.
  */
 function IvaFactura({ lineas, habilitado, contextoActual, onEditarVarios }: AjusteProps & { lineas: readonly LineaEfectiva[] }): React.JSX.Element | null {
-  const { colors } = useTheme();
   const [cambiar, setCambiar] = useState(false);
   const [eleccion, setEleccion] = useState<{ tasa: '0' | '16' | 'otro'; contexto: string } | null>(null);
   const [otra, setOtra] = useState('');
@@ -623,12 +734,14 @@ function IvaFactura({ lineas, habilitado, contextoActual, onEditarVarios }: Ajus
 
   if (resuelto && !cambiar) {
     return (
-      <View testID="revision-iva-factura" style={[styles.resumenInline, { borderColor: colors.border, backgroundColor: colors.surface }]}>
-        <View style={styles.resumenTexto}>
-          <Texto testID="revision-iva-factura-resumen">{textoResumenIva(estado.tasas)}</Texto>
+      <FilaAjuste testID="revision-iva-factura">
+        <View style={styles.filaResumen}>
+          <View style={styles.textoResumen}>
+            <Texto testID="revision-iva-factura-resumen">{textoResumenIva(estado.tasas)}</Texto>
+          </View>
+          <Boton testID="revision-iva-factura-cambiar" label="Cambiar" onPress={() => setCambiar(true)} />
         </View>
-        <Boton testID="revision-iva-factura-cambiar" label="Cambiar" onPress={() => setCambiar(true)} />
-      </View>
+      </FilaAjuste>
     );
   }
 
@@ -653,14 +766,20 @@ function IvaFactura({ lineas, habilitado, contextoActual, onEditarVarios }: Ajus
 
   const etiquetaAplicar = tasa === '' ? `Aplicar IVA a ${productos(faltantes)} sin IVA` : `Aplicar ${tasa} % a ${productos(faltantes)} sin IVA`;
   return (
-    <View testID="revision-iva-factura" style={[styles.ajuste, { borderColor: colors.border, backgroundColor: colors.surface }]}>
-      <Texto tone="primary">IVA de la factura</Texto>
+    <FilaAjuste testID="revision-iva-factura">
+      <FilaPregunta pendiente={!resuelto}>IVA de la factura</FilaPregunta>
       <Texto testID="revision-iva-factura-estado" small tone={resuelto ? 'muted' : 'warning'}>{textoEstadoIva(estado)}</Texto>
-      <View style={styles.fila}>
-        <Boton testID="revision-iva-factura-0" label="0 %" selected={eleccion?.tasa === '0'} disabled={!habilitado} onPress={() => elegir('0')} />
-        <Boton testID="revision-iva-factura-16" label="16 %" selected={eleccion?.tasa === '16'} disabled={!habilitado} onPress={() => elegir('16')} />
-        <Boton testID="revision-iva-factura-otro" label="Otro…" selected={eleccion?.tasa === 'otro'} disabled={!habilitado} onPress={() => elegir('otro')} />
-      </View>
+      <Segmentado
+        disabled={!habilitado}
+        accessibilityLabel="IVA de la factura"
+        seleccionado={eleccion?.tasa ?? null}
+        onChange={elegir}
+        opciones={[
+          { valor: '0', testID: 'revision-iva-factura-0', label: '0 %' },
+          { valor: '16', testID: 'revision-iva-factura-16', label: '16 %' },
+          { valor: 'otro', testID: 'revision-iva-factura-otro', label: 'Otro…' },
+        ]}
+      />
       {eleccion?.tasa === 'otro' ? <Entrada testID="revision-iva-factura-valor" label="IVA % de la factura" value={otra} keyboardType="decimal-pad" onChangeText={setOtra} /> : null}
       {eleccion !== null && faltantes > 0 ? (
         <Boton testID="revision-iva-factura-aplicar" label={etiquetaAplicar} disabled={!habilitado || tasa === ''} onPress={() => aplicar('faltan')} />
@@ -672,7 +791,7 @@ function IvaFactura({ lineas, habilitado, contextoActual, onEditarVarios }: Ajus
         </>
       ) : null}
       {cambiar && resuelto ? <Boton testID="revision-iva-factura-listo" label="Listo" onPress={() => { setCambiar(false); setEleccion(null); }} /> : null}
-    </View>
+    </FilaAjuste>
   );
 }
 
@@ -695,7 +814,6 @@ function textoResumenDescuento(resumen: ResumenDescuentoFactura): string {
  * included, or not a plain percentage) asks first so it is not applied twice.
  */
 function DescuentoFactura({ descuentos, habilitado, contextoActual, onEditarVarios }: AjusteProps & { descuentos: FacturaEfectiva['descuentos'] }): React.JSX.Element {
-  const { colors } = useTheme();
   const resumen = resumenDescuentoFactura(descuentos.valor);
   const [edicion, setEdicion] = useState<{ texto: string; contexto: string } | null>(null);
   const [pendiente, setPendiente] = useState<Edicion | null>(null);
@@ -728,7 +846,7 @@ function DescuentoFactura({ descuentos, habilitado, contextoActual, onEditarVari
   }
 
   return (
-    <View testID="revision-descuento-factura" style={[styles.ajuste, { borderColor: colors.border, backgroundColor: colors.surface }]}>
+    <FilaAjuste testID="revision-descuento-factura">
       <View testID="revision-descuento-factura-fila" style={styles.filaResumen}>
         <View testID="revision-descuento-factura-texto" style={styles.textoResumen}>
           <Texto testID="revision-descuento-factura-resumen">{textoResumenDescuento(resumen)}</Texto>
@@ -768,7 +886,7 @@ function DescuentoFactura({ descuentos, habilitado, contextoActual, onEditarVari
           </View>
         </>
       ) : null}
-    </View>
+    </FilaAjuste>
   );
 }
 
@@ -795,7 +913,6 @@ function textoValoresAjustes(estado: EstadoIvaFactura, resumen: ResumenDescuento
  * to a product that already has a factor (a package factor survives), fenced by the context captured on choice.
  */
 function UnidadesFactura({ lineas, habilitado, contextoActual, onEditarVarios }: AjusteProps & { lineas: readonly LineaEfectiva[] }): React.JSX.Element | null {
-  const { colors } = useTheme();
   const [eleccion, setEleccion] = useState<{ contexto: string } | null>(null);
   const pendientes = lineas.filter(linea => linea.factorConversion === null).map(linea => linea.lineaId);
   if (pendientes.length === 0) return null;
@@ -806,17 +923,16 @@ function UnidadesFactura({ lineas, habilitado, contextoActual, onEditarVarios }:
   }
 
   return (
-    <View testID="revision-lote" style={[styles.ajuste, { borderColor: colors.border, backgroundColor: colors.surface }]}>
-      <Texto tone="primary">Usar 1 unidad en los que faltan</Texto>
-      <Texto small tone="warning">{`Faltan las unidades de ${productos(pendientes.length)}`}</Texto>
-      <Texto small tone="muted">No cambia los productos que ya tienen unidades.</Texto>
+    <FilaAjuste testID="revision-lote">
+      <FilaPregunta pendiente>Usar 1 unidad en los que faltan</FilaPregunta>
+      <Texto small tone="warning">{`Faltan las unidades de ${productos(pendientes.length)}. No cambia los productos que ya tienen unidades.`}</Texto>
       <View style={styles.fila}>
         <Boton testID="revision-lote-factor-uno" label="1 unidad" selected={eleccion !== null} disabled={!habilitado} onPress={() => setEleccion({ contexto: contextoActual() })} />
         {eleccion ? (
           <Boton testID="revision-lote-factor-aplicar" label={`Usar 1 unidad en ${productos(pendientes.length)} pendientes`} disabled={!habilitado} onPress={aplicar} />
         ) : null}
       </View>
-    </View>
+    </FilaAjuste>
   );
 }
 
@@ -833,46 +949,74 @@ export interface AjustesFacturaProps extends AjusteProps {
 }
 
 /**
- * Document type, price inclusion, VAT, units still unconfirmed and discount, set once for every product. Once all of them are answered they
- * collapse into one summary with a single Cambiar that reopens the same explicit controls; anything unanswered, or a
- * read discount that needs review, keeps the controls open.
+ * Document type, price inclusion, VAT, units still unconfirmed and discount, set once for every product in ONE
+ * "Datos de la factura" card of compact rows. Once all of them are answered the card collapses into a one-line summary
+ * with a single Editar control that reopens the same explicit controls; anything unanswered, or a read discount that
+ * needs review, keeps the rows open and counts as pending in the card label.
  */
-function AjustesFactura(props: AjustesFacturaProps & { efectiva: FacturaEfectiva }): React.JSX.Element {
+function AjustesFactura(props: AjustesFacturaProps & { efectiva: FacturaEfectiva; monedaAviso: boolean }): React.JSX.Element {
   const { colors } = useTheme();
-  const { efectiva, tipoDocumento, precioIncluyeIva, onEditar, ...ajuste } = props;
+  const { efectiva, tipoDocumento, precioIncluyeIva, onEditar, monedaAviso, ...ajuste } = props;
   const [abierto, setAbierto] = useState(false);
   const estadoIva = estadoIvaFactura(efectiva.lineas);
   const resumen = resumenDescuentoFactura(efectiva.descuentos.valor);
   const unidadesListas = efectiva.lineas.every(linea => linea.factorConversion !== null);
   const respondido = tipoDocumento !== null && precioIncluyeIva !== null && estadoIva.faltan === 0 && unidadesListas && resumen.tipo !== 'otro';
   const paquetes = textoPaquetes(efectiva.lineas);
+  const pendientes = [
+    tipoDocumento === null,
+    precioIncluyeIva === null,
+    efectiva.lineas.length > 0 && estadoIva.faltan > 0,
+    !unidadesListas,
+    resumen.tipo === 'otro',
+  ].filter(Boolean).length;
 
   if (respondido && !abierto) {
     return (
-      <View testID="revision-ajustes-factura" style={[styles.filaResumen, styles.resumenCompacto, { borderColor: colors.border, backgroundColor: colors.surface }]}>
-        <View style={styles.textoResumen}>
-          <Texto testID="revision-ajustes-resumen-documento">{`${tipoDocumento === 'factura' ? 'Factura' : 'Nota de entrega'} · precios ${precioIncluyeIva ? 'con' : 'sin'} IVA`}</Texto>
-          <Texto testID="revision-ajustes-resumen-valores" small tone="muted">{textoValoresAjustes(estadoIva, resumen)}</Texto>
-          {paquetes ? <Texto testID="revision-ajustes-resumen-unidades" small tone="muted">{paquetes}</Texto> : null}
+      <Tarjeta testID="revision-ajustes-factura">
+        <View style={styles.filaResumen}>
+          <Feather name="check-circle" size={16} color={colors.success} />
+          <View style={styles.textoResumen}>
+            <Texto testID="revision-ajustes-resumen-documento">{`${tipoDocumento === 'factura' ? 'Factura' : 'Nota de entrega'} · precios ${precioIncluyeIva ? 'con' : 'sin'} IVA`}</Texto>
+            <Texto testID="revision-ajustes-resumen-valores" small tone="muted">{textoValoresAjustes(estadoIva, resumen)}</Texto>
+            {paquetes ? <Texto testID="revision-ajustes-resumen-unidades" small tone="muted">{paquetes}</Texto> : null}
+          </View>
+          <BotonDespliegue testID="revision-ajustes-cambiar" label="Editar" abierto={false} onPress={() => setAbierto(true)} />
         </View>
-        <BotonDespliegue testID="revision-ajustes-cambiar" label="Cambiar" abierto={false} onPress={() => setAbierto(true)} />
-      </View>
+        {monedaAviso ? <AvisoMoneda /> : null}
+      </Tarjeta>
     );
   }
   return (
-    <View testID="revision-ajustes-factura" style={styles.cabeceraCompacta}>
+    <Tarjeta testID="revision-ajustes-factura">
+      <EtiquetaSeccion pendientes={pendientes}>Datos de la factura</EtiquetaSeccion>
       <PreguntasDocumento tipoDocumento={tipoDocumento} precioIncluyeIva={precioIncluyeIva} onEditar={onEditar} />
       <IvaFactura lineas={efectiva.lineas} {...ajuste} />
       <UnidadesFactura lineas={efectiva.lineas} {...ajuste} />
       <DescuentoFactura descuentos={efectiva.descuentos} {...ajuste} />
+      {monedaAviso ? <AvisoMoneda /> : null}
       {respondido ? <Boton testID="revision-ajustes-listo" label="Listo" onPress={() => setAbierto(false)} /> : null}
-    </View>
+    </Tarjeta>
+  );
+}
+
+function AvisoMoneda(): React.JSX.Element {
+  const { colors } = useTheme();
+  return (
+    <FilaAjuste>
+      <View style={styles.filaResumen}>
+        <Feather name="alert-circle" size={14} color={colors.warning} />
+        <View style={styles.textoResumen}>
+          <Texto small tone="warning">La moneda no es USD o falta definirla. Corrige la moneda en Más detalles.</Texto>
+        </View>
+      </View>
+    </FilaAjuste>
   );
 }
 
 /**
- * Reading stage content: the summary plus the two required questions. With `ajustes`, the questions are part of the
- * invoice-wide settings (VAT and discount), which collapse together once answered.
+ * Reading stage content: the invoice-wide data card plus the "Más detalles" disclosure. With `ajustes`, the questions
+ * are part of the invoice-wide settings (VAT and discount), which collapse together once answered.
  */
 export default function FacturaRevisionCabecera(props: {
   efectiva: FacturaEfectiva;
@@ -884,14 +1028,20 @@ export default function FacturaRevisionCabecera(props: {
 }): React.JSX.Element {
   const { efectiva, decisiones, tipoDocumento, calculo, onEditar, ajustes } = props;
   const [detalles, setDetalles] = useState(false);
+  const monedaAviso = calculo.moneda !== 'USD';
   return (
     <View style={styles.cabeceraCompacta}>
       {ajustes ? (
-        <AjustesFactura efectiva={efectiva} tipoDocumento={tipoDocumento} precioIncluyeIva={decisiones.precioIncluyeIva} onEditar={onEditar} {...ajustes} />
+        <AjustesFactura efectiva={efectiva} tipoDocumento={tipoDocumento} precioIncluyeIva={decisiones.precioIncluyeIva} onEditar={onEditar} monedaAviso={monedaAviso} {...ajustes} />
       ) : (
-        <PreguntasDocumento tipoDocumento={tipoDocumento} precioIncluyeIva={decisiones.precioIncluyeIva} onEditar={onEditar} />
+        <>
+          <Tarjeta>
+            <EtiquetaSeccion pendientes={tipoDocumento === null || decisiones.precioIncluyeIva === null ? 1 : 0}>Datos de la factura</EtiquetaSeccion>
+            <PreguntasDocumento tipoDocumento={tipoDocumento} precioIncluyeIva={decisiones.precioIncluyeIva} onEditar={onEditar} />
+          </Tarjeta>
+          {monedaAviso ? <Texto tone="warning">La moneda no es USD o falta definirla. Corrige la moneda en Más detalles.</Texto> : null}
+        </>
       )}
-      {calculo.moneda !== 'USD' ? <Texto tone="warning">La moneda no es USD o falta definirla. Corrige la moneda en Más detalles.</Texto> : null}
       <BotonDespliegue testID="revision-cab-detalles" label="Más detalles" abierto={detalles} onPress={() => setDetalles(actual => !actual)} />
       {detalles ? <ResumenCabecera efectiva={efectiva} calculo={calculo} onEditar={onEditar} /> : null}
     </View>
@@ -899,28 +1049,34 @@ export default function FacturaRevisionCabecera(props: {
 }
 
 const styles = StyleSheet.create({
-  seccion: { gap: 10 },
-  cabeceraCompacta: { gap: 6 },
-  resumenInline: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, borderWidth: 0.5, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6 },
-  resumenTexto: { flexGrow: 1, flexShrink: 1, minWidth: 150 },
-  ajuste: { gap: 8, borderWidth: 0.5, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 8 },
+  seccion: { gap: 8 },
+  cabeceraCompacta: { gap: 8 },
   filaResumen: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   textoResumen: { flex: 1, gap: 2 },
-  resumenCompacto: { borderWidth: 0.5, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6 },
-  tarjeta: { borderWidth: 0.5, borderRadius: 12, padding: 12, gap: 10 },
-  filaDatoCaja: { gap: 6 },
+  tarjeta: { borderWidth: 1, borderRadius: 12, padding: 12, gap: 8 },
+  filaAjuste: { gap: 8, borderTopWidth: 1, paddingTop: 12 },
+  preguntaFila: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  etiquetaFila: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  etiquetaPendiente: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  etiquetaSeccion: { fontSize: scaleFont(11), lineHeight: scaleFont(16), fontFamily: 'JetBrainsMono_700Bold', textTransform: 'uppercase', letterSpacing: 0.8 },
+  marcaFalta: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  segmentado: { flexDirection: 'row', borderWidth: 1, borderRadius: 12, overflow: 'hidden' },
+  segmento: { flex: 1, minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 8 },
+  filaDatoCaja: { gap: 8 },
   despliegue: { minHeight: 44, minWidth: 44, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 4, alignSelf: 'flex-start' },
-  despliegueBorde: { alignSelf: 'stretch', justifyContent: 'space-between', borderWidth: 0.5, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 },
+  despliegueBorde: { alignSelf: 'stretch', justifyContent: 'space-between', borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8 },
   despliegueTextoIzq: { textAlign: 'left' },
-  campo: { borderWidth: 0.5, borderRadius: 10, padding: 10, gap: 6 },
-  filaCaja: { borderWidth: 0.5, borderRadius: 8, padding: 8, gap: 6 },
+  campo: { borderWidth: 1, borderRadius: 12, padding: 12, gap: 8 },
+  filaCaja: { borderWidth: 1, borderRadius: 8, padding: 8, gap: 8 },
   fila: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
-  triestado: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12 },
-  triestadoEtiqueta: { minWidth: 140, flexShrink: 1 },
+  triestado: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+  triestadoEtiqueta: { flexGrow: 1, flexShrink: 1, flexBasis: 140, gap: 2 },
+  triestadoControl: { flexGrow: 0, flexShrink: 0, flexBasis: 136 },
   crece: { flexGrow: 1, flexShrink: 1, flexBasis: 160 },
-  boton: { minHeight: 44, minWidth: 44, borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, alignItems: 'center', justifyContent: 'center' },
-  botonTexto: { fontSize: scaleFont(12), fontFamily: 'JetBrainsMono_700Bold', flexShrink: 1, textAlign: 'center' },
-  entrada: { minHeight: 44, borderWidth: 0.5, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, fontSize: scaleFont(14), fontFamily: 'JetBrainsMono_400Regular' },
-  texto: { fontSize: scaleFont(13), fontFamily: 'JetBrainsMono_500Medium', flexShrink: 1 },
-  chico: { fontSize: scaleFont(11), fontFamily: 'JetBrainsMono_400Regular', lineHeight: scaleFont(16), flexShrink: 1 },
+  // maxWidth + flexShrink keep a long label wrapping inside its row instead of overflowing the card.
+  boton: { minHeight: 44, minWidth: 44, maxWidth: '100%', flexShrink: 1, borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8, alignItems: 'center', justifyContent: 'center' },
+  botonTexto: { fontSize: scaleFont(13), lineHeight: scaleFont(18), fontFamily: 'JetBrainsMono_700Bold', flexShrink: 1, textAlign: 'center' },
+  entrada: { minHeight: 44, borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8, fontSize: scaleFont(14), fontFamily: 'JetBrainsMono_400Regular' },
+  texto: { fontSize: scaleFont(14), lineHeight: scaleFont(20), fontFamily: 'JetBrainsMono_500Medium', flexShrink: 1 },
+  chico: { fontSize: scaleFont(12), fontFamily: 'JetBrainsMono_400Regular', lineHeight: scaleFont(17), flexShrink: 1 },
 });

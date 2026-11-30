@@ -94,4 +94,11 @@ describe('FacturaEstadoPill', () => {
     expect(within(screen.getByTestId('factura-paso-productos')).getByText('2')).toBeTruthy();
     expect(within(screen.getByTestId('factura-paso-compra')).getByText('3')).toBeTruthy();
   });
+
+  it('no marca Productos como hecho solo por estar antes de Compra', () => {
+    renderPasos('compra');
+
+    expect(within(screen.getByTestId('factura-paso-factura')).queryByText('1')).toBeNull();
+    expect(within(screen.getByTestId('factura-paso-productos')).getByText('2')).toBeTruthy();
+  });
 });

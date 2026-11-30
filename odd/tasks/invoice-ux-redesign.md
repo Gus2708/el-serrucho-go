@@ -13,9 +13,10 @@ Branch: feat/invoice-ux-redesign; delivery: ask-on-risk, local work-unit commits
 - S8: Verify in the running app at 375×812 (phone) with a real invoice through all three steps, including searching products; fix any clipping, overlap or inconsistent margins seen.
 
 ## Tasks
-- T1 (S3-S5) Shell + Factura step — delegated (writer reason: parallel unit, disjoint surface) — status: pending — commit: —
-- T2 (S3, S4, S6, S7) Review Productos + Compra — delegated (writer reason: parallel unit, disjoint surface) — status: pending — commit: —
-- T3 (S8) Browser verification + seam check (full UI suite once) — inline — status: pending — commit: —
+- T1 (S3-S5) Shell + Factura step — delegated (writer reason: parallel unit, disjoint surface) — status: done (jest 101/101; browser check in T3) — commit: b0ef399
+- T2 (S3, S4, S6, S7) Review Productos + Compra — delegated (writer reason: parallel unit, disjoint surface) — status: done (6 suites 334/334) — commit: see next review commit
+- T3 (S8) Browser verification + seam check (full UI suite once) — inline — status: done — commit: same as T2
 
 ## Log
 - L1 (2026-11-30): S1 and S2 verbatim above. Live inspection at 375×812 of Factura 38500 (HIERROCA): Factura step shows the raw UUID as file name and 4 loose photo buttons; Productos shows ~6 invoice-level questions with paragraphs before the first product, contradictory status text, and the "Productos sin guardar" pill visually colliding with scrolled content; Compra repeats every blocker three times (title, bullets, big button). "Claude design" interpreted as the impeccable design skill applied directly to the app (refinement of the incumbent brand), not a separate mockup.
+- L2 (2026-11-30): T3 browser walk at 375x812 of Factura 38500 through Factura, Productos (12 found products applied, line expanded) and Compra. Fixed inline: stepper label truncation ("Product…"), positional done-check that marked Productos done with 12 pending (RED test added), and a long `Boton` label overflowing its card in "Usar 1 unidad…" (user report: "este boton sobre sale, verifica que no pase con ninguno mas y arreglalo rapido"); primitive now `maxWidth: '100%'` + `flexShrink: 1`. DOM overflow scan of all three steps: 0 elements outside their bordered container. Seam: UI suite 25/25 suites 621/621; unit suite 53/53 suites 1570/1570; tsc 2 errors, both present at HEAD (candidatosDe in FacturaRevisionView, fetch mock in facturaMaterializacionHttp.test). Products were not re-extracted (an existing reading was applied) to avoid a paid duplicate extraction.

@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { useEffect, useRef, useState } from 'react';
-import { View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import type { VerificacionCodigo } from '../lib/facturaRevisionPasos';
 import { BarcodeScannerModal } from './BarcodeScannerModal';
 import { Boton, Entrada, Texto } from './FacturaRevisionCabecera';
@@ -73,7 +73,7 @@ export default function FacturaCodigoBarrasNuevo(props: CapturaCodigoNuevoProps)
   }
 
   return (
-    <View style={{ gap: 8 }}>
+    <View style={styles.bloque}>
       <Texto small tone="muted">El código escaneado se usará en Código; el código de la factura, en Referencia.</Texto>
       <Texto small tone="muted">Para preparar el borrador de compra, el código nuevo admite hasta 80 caracteres (letras, números, . _ / -), sin recortar.</Texto>
       <Texto testID={`${id}-barras-escaneado`}>{codigo ?? 'Sin código capturado'}</Texto>
@@ -93,3 +93,7 @@ export default function FacturaCodigoBarrasNuevo(props: CapturaCodigoNuevoProps)
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  bloque: { gap: 8 },
+});

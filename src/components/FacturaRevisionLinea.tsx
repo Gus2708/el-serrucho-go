@@ -208,11 +208,12 @@ function TarjetaCandidato(props: { id: string; candidato: MatchCandidate; suppor
   );
 }
 
+/** A divided section of the open line: small uppercase label, then its content. */
 function Seccion({ testID, titulo, children }: { testID?: string; titulo: string; children: React.ReactNode }): React.JSX.Element {
   const { colors } = useTheme();
   return (
     <View testID={testID} style={[styles.seccion, { borderTopColor: colors.border }]}>
-      <Texto tone="primary">{titulo}</Texto>
+      <Text style={[styles.seccionTitulo, { color: colors.textMuted }]}>{titulo}</Text>
       {children}
     </View>
   );
@@ -362,7 +363,7 @@ export default function FacturaRevisionLinea(props: FacturaRevisionLineaProps): 
 
   function renderProducto(): React.JSX.Element {
     const decidido = efectiva.asociacion.tipo !== 'pendiente';
-    if (decidido && !cambiandoProducto) return <Seccion titulo="Producto">{renderElegido(true)}</Seccion>;
+    if (decidido && !cambiandoProducto) return <Seccion titulo="Producto del inventario">{renderElegido(true)}</Seccion>;
     const visibles = match ? candidatosVisibles(match) : [];
     const ocultos = (match?.candidates.length ?? 0) - visibles.length;
     // While changing, a chosen candidate is already its own highlighted card: the summary is only for a choice outside them.
@@ -370,7 +371,7 @@ export default function FacturaRevisionLinea(props: FacturaRevisionLineaProps): 
     let encabezado: React.JSX.Element | null = <Texto small tone="muted">Elige el producto del inventario o indica que no está.</Texto>;
     if (decidido) encabezado = elegidoEnLista ? null : renderElegido(false);
     return (
-      <Seccion titulo="¿Qué producto es?">
+      <Seccion titulo="Producto del inventario">
         {encabezado}
         {match?.feedback ? (
           <Texto testID={`${id}-feedback`} small tone="warning">
@@ -725,7 +726,10 @@ export default function FacturaRevisionLinea(props: FacturaRevisionLineaProps): 
         {ivaIndicado ? null : <Texto testID={`${id}-iva-factura-aviso`} small tone="warning">Falta el IVA: indícalo una vez en &quot;IVA de la factura&quot;, arriba.</Texto>}
         {renderUnidades()}
         {renderPrecioVenta()}
-        <BotonDespliegue testID={`${id}-corregir`} label="Corregir lectura" abierto={corregir} onPress={() => setCorregir(actual => !actual)} />
+        <View style={[styles.fila, styles.pieDetalle, { borderTopColor: colors.border }]}>
+          <BotonDespliegue testID={`${id}-corregir`} label="Corregir lectura" abierto={corregir} onPress={() => setCorregir(actual => !actual)} />
+          <BotonDespliegue testID={`${id}-mas`} label="Más opciones" abierto={mas} onPress={() => setMas(actual => !actual)} />
+        </View>
         {corregir
           ? CAMPOS.map(({ campo, label, decimal, monetario }) => (
               <CampoCorregible
@@ -740,7 +744,6 @@ export default function FacturaRevisionLinea(props: FacturaRevisionLineaProps): 
               />
             ))
           : null}
-        <BotonDespliegue testID={`${id}-mas`} label="Más opciones" abierto={mas} onPress={() => setMas(actual => !actual)} />
         {mas ? renderMasOpciones() : null}
         <Boton testID={`${id}-siguiente`} label="Siguiente producto" onPress={onSiguiente} />
       </View>
@@ -749,6 +752,7 @@ export default function FacturaRevisionLinea(props: FacturaRevisionLineaProps): 
 
   if (modo === 'detalle') return renderDetalle();
 
+  const pendiente = efectiva.asociacion.tipo === 'pendiente';
   return (
     <View testID={id} style={[styles.tarjeta, { backgroundColor: colors.surface, borderColor: abierta ? colors.primary : colors.border }]}>
       <Pressable
@@ -759,22 +763,24 @@ export default function FacturaRevisionLinea(props: FacturaRevisionLineaProps): 
         onPress={onAlternar}
         style={({ pressed }) => [styles.cabeza, { opacity: pressed ? 0.8 : 1 }]}
       >
+        <View style={[styles.insignia, { borderColor: abierta ? colors.primary : colors.border, backgroundColor: abierta ? colors.primaryFaded : colors.surfaceAlt }]}>
+          <Text style={[styles.insigniaTexto, { color: abierta ? colors.primary : colors.textMuted }]} numberOfLines={1}>{esManual ? `M${numero}` : numero}</Text>
+        </View>
         <View style={styles.cabezaTexto}>
-          <Texto tone="primary">{titulo}</Texto>
-          {/* Open in one column, the detail shows these values next to the selling price instead. */}
-          {modo === 'completo' && abierta ? null : (
-            <Texto small tone="muted">{`Cantidad ${cantidad ?? 'sin dato'}${esUsd ? ` · Costo ${formatoUsdExacto(efectiva.campos.precioUnitario.valor)}` : ''}`}</Texto>
-          )}
-          <View style={styles.filaCodigo}>
-            <Texto small tone="muted">Código impreso:</Texto>
-            <Texto testID={`${id}-codigo`}>{codigo ?? ''}</Texto>
+          <Texto lines={2}>{descripcion ?? 'Sin descripción'}</Texto>
+          <View style={styles.filaMeta}>
+            {/* Open in one column, the detail shows these values next to the selling price instead. */}
+            {modo === 'completo' && abierta ? null : (
+              <Texto small tone="muted">{`Cantidad ${cantidad ?? 'sin dato'}${esUsd ? ` · Costo ${formatoUsdExacto(efectiva.campos.precioUnitario.valor)}` : ''}`}</Texto>
+            )}
+            {modo === 'completo' && abierta ? null : <Texto small tone="muted">·</Texto>}
+            <Texto small tone="muted">Cód.</Texto>
+            <Texto small testID={`${id}-codigo`}>{codigo ?? ''}</Texto>
           </View>
-          <Texto testID={`${id}-decision`} small tone={efectiva.asociacion.tipo === 'pendiente' ? 'warning' : 'text'}>{decisionTexto(efectiva)}</Texto>
-        </View>
-        <View style={styles.cabezaEstado}>
+          {pendiente ? null : <Texto testID={`${id}-decision`} small tone="text">{decisionTexto(efectiva)}</Texto>}
           <EstadoChip testID={`${id}-estado`} estado={estado} />
-          {modo === 'completo' ? <Feather name={abierta ? 'chevron-up' : 'chevron-down'} size={18} color={colors.textMuted} /> : null}
         </View>
+        {modo === 'completo' ? <Feather name={abierta ? 'chevron-up' : 'chevron-down'} size={18} color={colors.textMuted} /> : null}
       </Pressable>
 
       {modo === 'completo' && abierta ? renderDetalle() : null}
@@ -783,41 +789,42 @@ export default function FacturaRevisionLinea(props: FacturaRevisionLineaProps): 
 }
 
 const styles = StyleSheet.create({
-  margen: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 4, borderRadius: 999, borderWidth: 0.5, paddingVertical: 2, paddingHorizontal: 8 },
-  margenTexto: { fontSize: scaleFont(10), fontFamily: 'JetBrainsMono_700Bold' },
-  tarjeta:{ borderWidth: 0.5, borderRadius: 12, padding: 12, gap: 10 },
-  cabeza: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, minHeight: 44 },
-  cabezaTexto: { flexGrow: 1, flexShrink: 1, flexBasis: 0, gap: 3 },
-  cabezaEstado: { alignItems: 'flex-end', gap: 6 },
-  filaCodigo: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
-  candidato: { borderWidth: 0.5, borderRadius: 10, padding: 10, gap: 6 },
-  confirmar: { borderWidth: 1, borderRadius: 8, minHeight: 44, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center' },
-  chip: { flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 4 },
-  chipTexto: { fontSize: scaleFont(11), fontFamily: 'JetBrainsMono_700Bold' },
-  detalle: { gap: 12 },
-  seccion: { gap: 8, borderTopWidth: 0.5, paddingTop: 12 },
+  margen: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 4, borderRadius: 999, borderWidth: 1, paddingVertical: 2, paddingHorizontal: 8 },
+  margenTexto: { fontSize: scaleFont(11), fontFamily: 'JetBrainsMono_700Bold' },
+  tarjeta: { borderWidth: 1, borderRadius: 12, padding: 12, gap: 12 },
+  cabeza: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, minHeight: 44 },
+  cabezaTexto: { flexGrow: 1, flexShrink: 1, flexBasis: 0, gap: 4 },
+  insignia: { minWidth: 28, height: 28, borderRadius: 14, borderWidth: 1, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center' },
+  insigniaTexto: { fontSize: scaleFont(12), lineHeight: scaleFont(16), fontFamily: 'JetBrainsMono_700Bold' },
+  filaMeta: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
+  candidato: { borderWidth: 1, borderRadius: 12, padding: 12, gap: 8 },
+  confirmar: { borderWidth: 1, borderRadius: 12, minHeight: 44, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center' },
+  chip: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 4 },
+  chipTexto: { fontSize: scaleFont(12), lineHeight: scaleFont(16), fontFamily: 'JetBrainsMono_700Bold' },
+  detalle: { gap: 16 },
+  seccion: { gap: 8, borderTopWidth: 1, paddingTop: 12 },
+  seccionTitulo: { fontSize: scaleFont(11), lineHeight: scaleFont(16), fontFamily: 'JetBrainsMono_700Bold', textTransform: 'uppercase', letterSpacing: 0.8 },
+  pieDetalle: { borderTopWidth: 1, paddingTop: 4 },
   fila: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
   panel: { gap: 8 },
-  caja: { borderWidth: 0.5, borderRadius: 10, padding: 10, gap: 6 },
-  importes: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', gap: 12 },
-  lectura: { flexDirection: 'row', flexGrow: 1, flexBasis: 240, gap: 12 },
-  itemBottom: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  caja: { borderWidth: 1, borderRadius: 12, padding: 12, gap: 8 },
+  itemBottom: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
   fieldColumn: { flex: 1, gap: 4 },
-  fieldLabel: { fontSize: scaleFont(9), fontFamily: 'JetBrainsMono_500Medium', textTransform: 'uppercase', letterSpacing: 0.3 },
-  fieldReadonly: { height: 36, borderWidth: 1, borderRadius: 8, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center' },
-  fieldReadonlyText: { fontSize: scaleFont(13), fontFamily: 'JetBrainsMono_700Bold' },
+  fieldLabel: { fontSize: scaleFont(11), lineHeight: scaleFont(16), fontFamily: 'JetBrainsMono_500Medium', textTransform: 'uppercase', letterSpacing: 0.3 },
+  fieldReadonly: { height: 44, borderWidth: 1, borderRadius: 12, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center' },
+  fieldReadonlyText: { fontSize: scaleFont(14), fontFamily: 'JetBrainsMono_700Bold' },
   fieldInput: {
     fontSize: scaleFont(14),
     fontFamily: 'JetBrainsMono_700Bold',
     textAlign: 'center',
     textAlignVertical: 'center',
     borderWidth: 1,
-    borderRadius: 8,
+    borderRadius: 12,
     paddingHorizontal: 4,
     paddingVertical: 0,
     includeFontPadding: false,
-    height: 36,
+    height: 44,
     fontVariant: ['tabular-nums'],
   } as any,
-  notaCampo: { fontSize: scaleFont(11), fontFamily: 'JetBrainsMono_400Regular', lineHeight: scaleFont(16) },
+  notaCampo: { fontSize: scaleFont(12), fontFamily: 'JetBrainsMono_400Regular', lineHeight: scaleFont(17) },
 });

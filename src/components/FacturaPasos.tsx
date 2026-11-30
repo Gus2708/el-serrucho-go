@@ -40,7 +40,8 @@ export function FacturaPasos({ seleccionado, onSeleccionar, deshabilitados = [] 
       {PASOS.map(({ paso, nombre }, index) => {
         const activo = paso === pasoActivo;
         const bloqueado = bloqueados.has(paso);
-        const hecho = !activo && !bloqueado && index < indiceActivo;
+        // Only the saved invoice counts as done: the stepper does not know whether the review steps are complete.
+        const hecho = paso === 'factura' && !activo && bloqueados.size === 0 && index < indiceActivo;
         let tinteBordeNumero = colors.textMuted;
         let colorNumero = colors.text;
         let colorNombre = colors.text;
@@ -125,15 +126,15 @@ export function FacturaEstadoPill({ texto, tono = 'neutro' }: FacturaEstadoPillP
 }
 
 const styles = StyleSheet.create({
-  pasos: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingVertical: 8, borderBottomWidth: 0.5 },
+  pasos: { flexDirection: 'row', gap: 4, paddingHorizontal: 16, paddingVertical: 8, borderBottomWidth: 0.5 },
   paso: {
     flex: 1,
     minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
-    paddingHorizontal: 8,
+    gap: 6,
+    paddingHorizontal: 4,
     paddingVertical: 8,
     borderWidth: 1,
     borderRadius: 12,

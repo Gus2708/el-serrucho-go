@@ -112,6 +112,6 @@ export default function FacturaRevisionPos({ representacion, estadoExistencias, 
 
 const styles = StyleSheet.create({
   bloque: { gap: 8, borderTopWidth: 0.5, paddingTop: 12 },
-  tarjeta: { borderWidth: 0.5, borderRadius: 10, padding: 10, gap: 4 },
+  tarjeta: { borderWidth: 1, borderRadius: 12, padding: 12, gap: 8 },
   lista: { gap: 4 },
 });

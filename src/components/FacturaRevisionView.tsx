@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
+import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeContext';
 import { useDeviceSize } from '../hooks/useDeviceSize';
@@ -28,7 +29,7 @@ import { getFacturaSessionUid } from '../hooks/useFacturasProveedor';
 import { supabase } from '../lib/supabase';
 import { notify } from '../lib/notify';
 import { reanudarBorradorCompra } from '../hooks/useBorradores';
-import FacturaRevisionCabecera, { Boton, BotonDespliegue, ConfirmacionesCompra, Entrada, ListasTecnicasCabecera, Texto, avisoImporteOculto, formatoUsdExacto } from './FacturaRevisionCabecera';
+import FacturaRevisionCabecera, { Boton, BotonDespliegue, ConfirmacionesCompra, EtiquetaSeccion, Entrada, ListasTecnicasCabecera, Segmentado, Tarjeta, Texto, avisoImporteOculto, formatoUsdExacto } from './FacturaRevisionCabecera';
 import FacturaRevisionLinea from './FacturaRevisionLinea';
 import FacturaRevisionPos from './FacturaRevisionPos';
 import FacturaProductosSkeleton from './FacturaProductosSkeleton';
@@ -153,6 +154,37 @@ function tonoEstado(estado: EstadoVisible): 'success' | 'warning' | 'text' {
   }
 }
 
+/** One human sentence per review state; found-but-unapplied readings never claim that nothing was searched. */
+function textoEstado(estado: EstadoVisible, hayExtraccionUsable: boolean): string {
+  switch (estado) {
+    case 'Sin revisión':
+      return hayExtraccionUsable ? 'Productos encontrados: falta revisarlos' : 'Aún no se buscaron los productos';
+    case 'Con bloqueos':
+      return 'Faltan datos por revisar';
+    case 'Con cambios sin guardar':
+      return 'Cambios sin guardar';
+    case 'Pendiente de aprobación':
+      return 'Revisada: falta confirmar';
+    case 'Aprobación desactualizada':
+      return 'Cambiaste algo: confirma de nuevo';
+    default:
+      return 'Lista para crear la compra';
+  }
+}
+
+function iconoEstado(estado: EstadoVisible): 'check-circle' | 'alert-circle' | 'circle' {
+  switch (estado) {
+    case 'Validada':
+      return 'check-circle';
+    case 'Con bloqueos':
+    case 'Aprobación desactualizada':
+    case 'Con cambios sin guardar':
+      return 'alert-circle';
+    default:
+      return 'circle';
+  }
+}
+
 /** The footer action keeps the stable id of the control that used to do the same thing; navigation uses a generic one. */
 function idDeAccion(id: AccionPrincipalId, extraccionId: string | undefined): string {
   switch (id) {
@@ -246,6 +278,70 @@ function useVerificacionCodigos(entrada: {
   return porLinea;
 }
 
+/** One row per pending item: warning icon, title, optional second line and a chevron when it opens something. */
+function FilaPendiente(props: { testID?: string; titulo: string; detalle?: string; pista?: string; onPress?: () => void }): React.JSX.Element {
+  const { colors } = useTheme();
+  const { testID, titulo, detalle, pista, onPress } = props;
+  const contenido = (
+    <>
+      <Feather name="alert-circle" size={16} color={colors.warning} />
+      <View style={styles.filaPendienteTexto}>
+        <Texto>{titulo}</Texto>
+        {detalle ? <Texto small tone="muted">{detalle}</Texto> : null}
+      </View>
+      {onPress ? <Feather name="chevron-right" size={18} color={colors.textMuted} /> : null}
+    </>
+  );
+  if (!onPress) return <View testID={testID} accessibilityHint={pista} style={styles.filaPendiente}>{contenido}</View>;
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={titulo}
+      accessibilityHint={pista}
+      onPress={onPress}
+      style={({ pressed }) => [styles.filaPendiente, { opacity: pressed ? 0.7 : 1 }]}
+    >
+      {contenido}
+    </Pressable>
+  );
+}
+
+const PASOS_COMPRA = ['Guardar', 'Confirmar', 'Crear borrador'] as const;
+
+function pasoCompra(id: AccionPrincipalId | undefined): number {
+  switch (id) {
+    case 'aprobar':
+      return 1;
+    case 'preparar':
+      return 2;
+    default:
+      return 0;
+  }
+}
+
+/** Save, confirm, create: the finished steps show a check, the current one is gold. */
+function PasosCompra({ actual }: { actual: number }): React.JSX.Element {
+  const { colors } = useTheme();
+  return (
+    <View testID="revision-pasos" accessibilityLabel={`Paso ${actual + 1} de ${PASOS_COMPRA.length}: ${PASOS_COMPRA[actual]}`} style={styles.pasos}>
+      {PASOS_COMPRA.map((nombre, indice) => {
+        const hecho = indice < actual;
+        const vigente = indice === actual;
+        const color = vigente ? colors.primary : colors.textMuted;
+        return (
+          <View key={nombre} style={styles.paso}>
+            <View style={[styles.pasoPunto, { borderColor: vigente ? colors.primary : colors.border, backgroundColor: vigente ? colors.primaryFaded : 'transparent' }]}>
+              {hecho ? <Feather name="check" size={12} color={colors.success} /> : <Text style={[styles.pasoNumero, { color }]}>{indice + 1}</Text>}
+            </View>
+            <Text style={[styles.pasoTexto, { color }]}>{nombre}</Text>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
 export default function FacturaRevisionView(props: FacturaRevisionViewProps): React.JSX.Element {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
@@ -288,6 +384,7 @@ export default function FacturaRevisionView(props: FacturaRevisionViewProps): Re
   const [lineaAbierta, setLineaAbierta] = useState<string | null>(null);
   const [filtro, setFiltro] = useState<FiltroLineas>('todos');
   const [agregarAbierto, setAgregarAbierto] = useState(false);
+  const [motivoAbierto, setMotivoAbierto] = useState(false);
   const [detalles, setDetalles] = useState({ leer: false, compra: false });
   const [busquedaInventario, setBusquedaInventario] = useState<BusquedaInventario | null>(null);
   const [eleccionesInventario, setEleccionesInventario] = useState<Record<string, BusquedaInventario & { producto: Producto }>>({});
@@ -624,34 +721,62 @@ export default function FacturaRevisionView(props: FacturaRevisionViewProps): Re
     }
   }
 
-  function renderSinContenido(): React.JSX.Element | null {
+  /** One block for every state without a review: icon, title, one line, optional cost note and side-by-side secondary actions. */
+  function renderBloqueVacio(props: { icono: React.ComponentProps<typeof Feather>['name']; titulo: React.ReactNode; linea: React.ReactNode; nota?: string; acciones: React.ReactNode; tono?: 'danger' | 'muted' }): React.JSX.Element {
+    const { icono, titulo, linea, nota, acciones, tono = 'muted' } = props;
+    return (
+      <Tarjeta testID="revision-vacio">
+        <View style={styles.vacioCabeza}>
+          <View style={[styles.vacioIcono, { backgroundColor: colors.surfaceAlt }]}>
+            <Feather name={icono} size={20} color={tono === 'danger' ? colors.danger : colors.textMuted} />
+          </View>
+          <View style={styles.vacioTexto}>
+            {titulo}
+            {linea}
+          </View>
+        </View>
+        {nota ? <Texto small tone="muted">{nota}</Texto> : null}
+        {acciones}
+      </Tarjeta>
+    );
+  }
+
+  function renderSinContenido(acciones: React.ReactNode = null): React.JSX.Element | null {
     if (control.carga !== 'listo') return null;
+    const filaAcciones = acciones ? <View testID="revision-vacio-acciones" style={styles.filaAcciones}>{acciones}</View> : null;
     if (control.ocupado === 'extrayendo') {
       return (
         <View style={styles.bloque}>
           <Texto testID="revision-leyendo" tone="primary" live>Buscando productos…</Texto>
           <FacturaProductosSkeleton count={3} testID="revision-skeleton-extrayendo" />
+          {filaAcciones}
         </View>
       );
     }
     if (intentoFallido) {
-      return (
-        <View style={styles.bloque}>
-          <Texto testID="revision-lectura-fallida" tone="danger" live>No se pudo leer la factura.</Texto>
-          <Texto small tone="muted">Inténtalo de nuevo o sigue a mano. El detalle del intento está en «Detalles para soporte».</Texto>
-        </View>
-      );
+      return renderBloqueVacio({
+        icono: 'alert-circle',
+        tono: 'danger',
+        titulo: <Texto testID="revision-lectura-fallida" tone="danger" live>No se pudo leer la factura.</Texto>,
+        linea: <Texto small tone="muted">Inténtalo de nuevo o sigue a mano. El detalle del intento está en «Detalles para soporte».</Texto>,
+        acciones: filaAcciones,
+      });
     }
     if (control.extraccionesUsables.length > 0) {
-      return <Texto>Hay productos encontrados. Pulsa Ver productos encontrados para revisarlos.</Texto>;
+      return renderBloqueVacio({
+        icono: 'list',
+        titulo: <Texto>Hay productos encontrados.</Texto>,
+        linea: <Texto small tone="muted">Pulsa Ver productos encontrados para revisarlos.</Texto>,
+        acciones: filaAcciones,
+      });
     }
-    return (
-      <View style={styles.bloque}>
-        <Texto tone="primary">Buscar los productos de esta factura.</Texto>
-        <Texto>El sistema lee la factura guardada y propone los productos. Tú decides cada uno.</Texto>
-        <Texto small tone="muted">Usa un servicio externo y puede tener costo. Solo se hace cuando tú lo pides.</Texto>
-      </View>
-    );
+    return renderBloqueVacio({
+      icono: 'search',
+      titulo: <Texto>Buscar los productos de esta factura.</Texto>,
+      linea: <Texto small tone="muted">El sistema lee la factura guardada y propone los productos. Tú decides cada uno.</Texto>,
+      nota: 'Usa un servicio externo y puede tener costo. Solo se hace cuando tú lo pides.',
+      acciones: filaAcciones,
+    });
   }
 
   function renderBotonExtraccion(fila: ExtraccionRow): React.JSX.Element | null {
@@ -798,22 +923,38 @@ export default function FacturaRevisionView(props: FacturaRevisionViewProps): Re
     );
   }
 
+  /** Secondary actions share one row in equal parts instead of stacking full-width. */
+  function ladoALado(...nodos: React.ReactNode[]): React.ReactNode {
+    const presentes = nodos.filter(Boolean);
+    if (presentes.length === 0) return null;
+    return presentes.map((nodo, indice) => <View key={indice} style={styles.accionLado}>{nodo}</View>);
+  }
+
   function renderVerDocumento(): React.JSX.Element | null {
     return puedeVerDocumento ? <Boton testID="revision-ver-documento" label="Ver factura" onPress={() => props.onVerDocumento?.()} /> : null;
   }
 
   function renderTituloProductos(): React.JSX.Element {
+    const avance = resumen.total === 0 ? 0 : Math.round((resumen.listas / resumen.total) * 100);
     return (
-      <View testID="revision-productos-barra" style={styles.barraProductos}>
+      <Tarjeta testID="revision-productos-barra">
         <View style={styles.resumenBarra}>
-          <Texto tone="primary">Productos</Texto>
+          <EtiquetaSeccion>Productos</EtiquetaSeccion>
           <Texto testID="revision-productos-resumen">{`${resumen.listas} de ${resumen.total} listos`}</Texto>
         </View>
-        <View testID="revision-productos-acciones" style={styles.accionesBarra}>
-          {renderVerDocumento()}
-          <Boton testID="revision-ir-compra" label="Ir a Compra" onPress={() => irA('compra')} />
+        <View
+          accessible
+          accessibilityRole="progressbar"
+          accessibilityLabel="Avance de la revisión"
+          accessibilityValue={{ min: 0, max: resumen.total, now: resumen.listas }}
+          style={[styles.progresoPista, { backgroundColor: colors.border }]}
+        >
+          <View style={[styles.progresoRelleno, { width: `${avance}%`, backgroundColor: colors.success }]} />
         </View>
-      </View>
+        <View testID="revision-productos-acciones" style={styles.filaAcciones}>
+          {ladoALado(renderVerDocumento(), <Boton testID="revision-ir-compra" label="Ir a Compra" onPress={() => irA('compra')} />)}
+        </View>
+      </Tarjeta>
     );
   }
 
@@ -821,11 +962,16 @@ export default function FacturaRevisionView(props: FacturaRevisionViewProps): Re
     return (
       <View style={styles.etapa}>
         {control.catalogoParcial ? <Texto testID="revision-catalogo-parcial" small tone="warning">{AVISO_CATALOGO_PARCIAL}</Texto> : null}
-        <View style={styles.filaFiltros}>
-          <Boton testID="revision-filtro-todos" label={`Todos (${resumen.total})`} selected={filtro === 'todos'} onPress={() => setFiltro('todos')} />
-          <Boton testID="revision-filtro-pendientes" label={`Faltan (${resumen.porRevisar})`} selected={filtro === 'pendientes'} onPress={() => setFiltro('pendientes')} />
-          <Boton testID="revision-filtro-listos" label={`Listos (${resumen.listas})`} selected={filtro === 'listos'} onPress={() => setFiltro('listos')} />
-        </View>
+        <Segmentado
+          accessibilityLabel="Filtrar productos"
+          seleccionado={filtro}
+          onChange={setFiltro}
+          opciones={[
+            { valor: 'todos', testID: 'revision-filtro-todos', label: `Todos (${resumen.total})` },
+            { valor: 'pendientes', testID: 'revision-filtro-pendientes', label: `Faltan (${resumen.porRevisar})` },
+            { valor: 'listos', testID: 'revision-filtro-listos', label: `Listos (${resumen.listas})` },
+          ]}
+        />
       </View>
     );
   }
@@ -845,11 +991,10 @@ export default function FacturaRevisionView(props: FacturaRevisionViewProps): Re
 
   function renderProductos(): React.JSX.Element {
     if (!contenido || !efectiva || !calculo) {
+      const accionesVacio = ladoALado(renderVerDocumento(), onSeguirManual ? <Boton testID="revision-seguir-manual" label="Escribir a mano" onPress={onSeguirManual} /> : null);
       return (
         <View testID="revision-etapa-productos" style={styles.etapa}>
-          {renderVerDocumento()}
-          {renderSinContenido()}
-          {onSeguirManual ? <Boton testID="revision-seguir-manual" label="Escribir a mano" onPress={onSeguirManual} /> : null}
+          {renderSinContenido(accionesVacio) ?? (accionesVacio ? <View testID="revision-vacio-acciones" style={styles.filaAcciones}>{accionesVacio}</View> : null)}
           {renderDetallesLeer()}
         </View>
       );
@@ -939,18 +1084,64 @@ export default function FacturaRevisionView(props: FacturaRevisionViewProps): Re
     );
   }
 
-  /** Existing products without a saved selling price, the same list the footer guard counts. */
+  /** Existing products without a saved selling price, the same list the footer guard counts: one row each. */
   function renderPreciosPendientes(): React.JSX.Element {
-    const numeros = lineasSinPrecio.map(lineaId => numeroPorLinea.get(lineaId) ?? '');
     return (
-      <View testID="revision-precios-pendientes" style={[styles.grupo, { borderColor: colors.border }]}>
-        <Texto tone="warning">{`Precio de venta · Falta en ${numeros.length === 1 ? 'el producto' : 'los productos'} ${numeros.join(', ')}`}</Texto>
-        <Texto small tone="muted">Usa el precio actual del inventario o escribe uno.</Texto>
+      <View testID="revision-precios-pendientes" style={styles.listaPendientes}>
         {lineasSinPrecio.map(lineaId => {
           const llave = llavePorLinea.get(lineaId) ?? '';
-          return <Boton key={lineaId} testID={`revision-ir-precio-${llave}`} label={`Ir al producto ${numeroPorLinea.get(lineaId) ?? ''}`} onPress={() => abrirLinea(lineaId)} />;
+          return (
+            <FilaPendiente
+              key={lineaId}
+              testID={`revision-ir-precio-${llave}`}
+              titulo={`Producto ${numeroPorLinea.get(lineaId) ?? ''} · precio de venta`}
+              pista="Falta el precio de venta. Usa el precio actual del inventario o escribe uno."
+              onPress={() => abrirLinea(lineaId)}
+            />
+          );
         })}
       </View>
+    );
+  }
+
+  function renderPendientes(grupos: ReturnType<typeof agruparBloqueos>): React.JSX.Element {
+    const sinPendientes = calculo !== null && calculo.bloqueos.length === 0 && preciosPendientes === 0;
+    const documentoNavegable = grupos.documento.some(bloqueo => !RESUELTOS_EN_COMPRA.has(bloqueo.codigo));
+    const detalleDocumento = grupos.documento.map(razonBloqueo).join(' ');
+    return (
+      <Tarjeta testID="revision-bloqueos">
+        <EtiquetaSeccion>Pendiente</EtiquetaSeccion>
+        {sinPendientes ? (
+          <View style={styles.filaCentrada}>
+            <Feather name="check-circle" size={16} color={colors.success} />
+            <Texto tone="success">Sin bloqueos</Texto>
+          </View>
+        ) : null}
+        {preciosPendientes > 0 ? renderPreciosPendientes() : null}
+        {grupos.documento.length > 0 ? (
+          <View testID="revision-bloqueos-documento">
+            {documentoNavegable ? (
+              <FilaPendiente testID="revision-ir-leer" titulo="Documento · ir a las preguntas" detalle={detalleDocumento} onPress={() => irA('leer')} />
+            ) : (
+              <FilaPendiente titulo="Documento · responde en Confirmaciones" detalle={detalleDocumento} />
+            )}
+          </View>
+        ) : null}
+        {grupos.lineas.map(grupo => {
+          const numero = numeroPorLinea.get(grupo.lineaId) ?? '';
+          const llave = llavePorLinea.get(grupo.lineaId) ?? '';
+          return (
+            <View key={grupo.lineaId} testID={`revision-bloqueos-linea-${llave}`}>
+              <FilaPendiente
+                testID={`revision-ir-linea-${llave}`}
+                titulo={`Producto ${numero} · ${pendientesDeLinea(grupo.bloqueos).join(', ')}`}
+                pista={grupo.bloqueos.map(razonBloqueo).join(' ')}
+                onPress={() => abrirLinea(grupo.lineaId)}
+              />
+            </View>
+          );
+        })}
+      </Tarjeta>
     );
   }
 
@@ -963,66 +1154,47 @@ export default function FacturaRevisionView(props: FacturaRevisionViewProps): Re
       );
     }
     const grupos = agruparBloqueos(calculo.bloqueos, ordenLineas);
+    const totales = esUsd ? calculo.totales : null;
     return (
       <View testID="revision-etapa-compra" style={styles.etapa}>
-        <Texto tone="primary">Compra</Texto>
         <ConfirmacionesCompra decisiones={decisiones} onEditar={control.editar} />
 
-        <View style={styles.bloque}>
-          <Texto tone="primary">{esUsd ? 'Totales (USD)' : 'Totales (sin convertir)'}</Texto>
-          <Texto testID="revision-totales">
-            {!esUsd
-              ? `Totales: ${oculto}.`
-              : calculo.totales
-                ? `Base ${formatoUsdExacto(calculo.totales.base)} · IVA ${formatoUsdExacto(calculo.totales.iva)} · Total ${formatoUsdExacto(calculo.totales.total)}`
-                : 'Totales: desconocido, hay datos sin resolver. Un total parcial no se muestra.'}
-          </Texto>
+        <Tarjeta>
+          <EtiquetaSeccion>{esUsd ? 'Totales (USD)' : 'Totales (sin convertir)'}</EtiquetaSeccion>
+          <View testID="revision-totales" style={styles.totales}>
+            {!esUsd ? <Texto>{`Totales: ${oculto}.`}</Texto> : null}
+            {esUsd && totales ? (
+              <>
+                <Text style={[styles.totalGrande, { color: colors.text }]}>{`Total ${formatoUsdExacto(totales.total)}`}</Text>
+                <Texto small tone="muted">{`Base ${formatoUsdExacto(totales.base)} · IVA ${formatoUsdExacto(totales.iva)}`}</Texto>
+              </>
+            ) : null}
+            {esUsd && !totales ? <Texto>Totales: desconocido, hay datos sin resolver. Un total parcial no se muestra.</Texto> : null}
+          </View>
           <View testID="revision-por-tasa">
             {(calculo.porTasa ?? []).map(grupo => (
-              <Texto key={grupo.tasa} small>
+              <Texto key={grupo.tasa} small tone="muted">
                 {esUsd ? `IVA ${grupo.tasa} %: base ${formatoUsdExacto(grupo.base)} · IVA ${formatoUsdExacto(grupo.iva)}` : `IVA ${grupo.tasa} %: ${oculto}`}
               </Texto>
             ))}
           </View>
-        </View>
+        </Tarjeta>
 
-        <View testID="revision-bloqueos" style={styles.bloque}>
-          <Texto tone="primary">Falta antes de crear la compra</Texto>
-          {calculo.bloqueos.length === 0 && preciosPendientes === 0 ? <Texto tone="success">Sin bloqueos</Texto> : null}
-          {preciosPendientes > 0 ? renderPreciosPendientes() : null}
-          {grupos.documento.length > 0 ? (
-            <View testID="revision-bloqueos-documento" style={[styles.grupo, { borderColor: colors.border }]}>
-              <Texto tone="warning">Documento</Texto>
-              {grupos.documento.map((bloqueo, i) => <Texto key={i} small tone="muted">{`• ${razonBloqueo(bloqueo)}`}</Texto>)}
-              {grupos.documento.some(bloqueo => RESUELTOS_EN_COMPRA.has(bloqueo.codigo)) ? (
-                <Texto small tone="muted">Responde arriba si el documento está completo y si recibiste toda la mercancía.</Texto>
-              ) : null}
-              {grupos.documento.some(bloqueo => !RESUELTOS_EN_COMPRA.has(bloqueo.codigo)) ? <Boton testID="revision-ir-leer" label="Ir a las preguntas" onPress={() => irA('leer')} /> : null}
-            </View>
-          ) : null}
-          {grupos.lineas.map(grupo => {
-            const numero = numeroPorLinea.get(grupo.lineaId) ?? '';
-            const llave = llavePorLinea.get(grupo.lineaId) ?? '';
-            return (
-              <View key={grupo.lineaId} testID={`revision-bloqueos-linea-${llave}`} style={[styles.grupo, { borderColor: colors.border }]}>
-                <Texto tone="warning">{`Producto ${numero} · Falta: ${pendientesDeLinea(grupo.bloqueos).join(', ')}`}</Texto>
-                {grupo.bloqueos.map((bloqueo, i) => <Texto key={i} small tone="muted">{`• Producto ${numero}: ${razonBloqueo(bloqueo)}`}</Texto>)}
-                <Boton testID={`revision-ir-linea-${llave}`} label={`Ir al producto ${numero}`} onPress={() => abrirLinea(grupo.lineaId)} />
-              </View>
-            );
-          })}
-        </View>
+        {renderPendientes(grupos)}
 
-        <View style={styles.bloque}>
-          <Entrada testID="revision-motivo-guardado" label="Motivo de esta revisión (opcional)" value={motivoGuardado} onChangeText={setMotivoGuardado} />
+        <Tarjeta>
+          <PasosCompra actual={pasoCompra(accion?.id)} />
           {hayBorradorPrecio ? (
             <Texto testID="revision-pvp-pendiente" tone="danger">
               {`Corrige el precio de venta del producto ${lineasConBorrador.map(l => numeroPorLinea.get(l.lineaId) ?? '').join(', ')} (o bórralo para usar el sugerido) antes de guardar o confirmar.`}
             </Texto>
           ) : null}
-          <Texto small tone="muted">1 Guardar cambios · 2 Confirmar revisión · 3 Crear borrador</Texto>
+          <BotonDespliegue testID="revision-motivo-abrir" label="Agregar un motivo (opcional)" abierto={motivoAbierto || motivoGuardado !== ''} onPress={() => setMotivoAbierto(actual => !actual)} />
+          {motivoAbierto || motivoGuardado !== '' ? (
+            <Entrada testID="revision-motivo-guardado" label="Motivo de esta revisión (opcional)" value={motivoGuardado} onChangeText={setMotivoGuardado} />
+          ) : null}
           <Texto small tone="muted">Se crea un borrador en Compras que puedes editar. Nada cambia el inventario todavía; la emisión de compras importadas sigue bloqueada.</Texto>
-        </View>
+        </Tarjeta>
 
         {renderDetallesCompra(calculo)}
       </View>
@@ -1041,14 +1213,21 @@ export default function FacturaRevisionView(props: FacturaRevisionViewProps): Re
   }
 
   function renderEncabezado(): React.JSX.Element {
+    const tono = tonoEstado(control.estadoVisible);
+    const colorEstado = { success: colors.success, warning: colors.warning, text: colors.textMuted }[tono];
     return (
       <>
-        <View style={styles.bloque}>
-          <Texto testID="revision-estado" tone={tonoEstado(control.estadoVisible)}>{({ 'Sin revisión': 'Aún no se buscaron los productos', 'Con bloqueos': 'Faltan datos por revisar', 'Con cambios sin guardar': 'Cambios sin guardar', 'Pendiente de aprobación': 'Revisada: falta confirmar', 'Aprobación desactualizada': 'Cambiaste algo: confirma de nuevo', Validada: 'Lista para crear la compra' })[control.estadoVisible]}</Texto>
-          <Texto small tone="muted">Lo leído de la factura es una sugerencia: nada se compra ni cambia inventario desde aquí.</Texto>
+        <View style={styles.filaEstado}>
+          <Feather name={iconoEstado(control.estadoVisible)} size={16} color={colorEstado} />
+          <Texto testID="revision-estado" tone={tono}>{textoEstado(control.estadoVisible, control.extraccionesUsables.length > 0)}</Texto>
         </View>
 
-        {control.carga === 'cargando' ? <ActivityIndicator color={colors.primary} /> : null}
+        {control.carga === 'cargando' ? (
+          <View style={styles.filaCentrada}>
+            <ActivityIndicator color={colors.primary} />
+            <Texto small tone="muted">Cargando la revisión…</Texto>
+          </View>
+        ) : null}
         {control.carga === 'no_disponible' || control.carga === 'sin_sesion' ? <Texto tone="warning" live>{RAZON_CARGA[control.carga]}</Texto> : null}
         {control.carga === 'error' ? (
           <View testID="revision-error" style={styles.bloque}>
@@ -1097,7 +1276,15 @@ export default function FacturaRevisionView(props: FacturaRevisionViewProps): Re
             {accion?.razon ? <Texto testID="revision-accion-razon" small tone="warning" live>{accion.razon}</Texto> : null}
             <View style={styles.filaPie}>
               {etapa === 'compra' ? (
-                <Boton testID="revision-volver" label="Volver a Productos" onPress={() => irA('productos')} />
+                <Pressable
+                  testID="revision-volver"
+                  accessibilityRole="button"
+                  accessibilityLabel="Volver a Productos"
+                  onPress={() => irA('productos')}
+                  style={({ pressed }) => [styles.volver, { borderColor: colors.border, backgroundColor: colors.surface, opacity: pressed ? 0.7 : 1 }]}
+                >
+                  <Feather name="chevron-left" size={20} color={colors.text} />
+                </Pressable>
               ) : null}
               {accion ? (
                 <View style={styles.accionPrincipal}>
@@ -1118,24 +1305,40 @@ export default function FacturaRevisionView(props: FacturaRevisionViewProps): Re
 const styles = StyleSheet.create({
   raiz: { flex: 1 },
   cuerpo: { flex: 1 },
-  contenido: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 24, gap: 10 },
+  contenido: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 24, gap: 16 },
   desktopInner: { maxWidth: 720, width: '100%', alignSelf: 'center' },
-  etapa: { gap: 10 },
-  bloque: { gap: 6 },
-  barraProductos: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  resumenBarra: { flexDirection: 'row', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' },
-  accionesBarra: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
-  filaFiltros: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  grupo: { gap: 6, borderWidth: 0.5, borderRadius: 12, padding: 12 },
+  etapa: { gap: 16 },
+  bloque: { gap: 8 },
+  filaEstado: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  filaCentrada: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  resumenBarra: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' },
+  filaAcciones: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  accionLado: { flexGrow: 1, flexShrink: 1, flexBasis: 0 },
+  progresoPista: { height: 4, borderRadius: 2, overflow: 'hidden' },
+  progresoRelleno: { height: 4, borderRadius: 2 },
+  vacioCabeza: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  vacioIcono: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  vacioTexto: { flex: 1, gap: 2 },
+  totales: { gap: 4 },
+  totalGrande: { fontSize: 24, lineHeight: 30, fontFamily: 'JetBrainsMono_700Bold' },
+  listaPendientes: { gap: 0 },
+  filaPendiente: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 8 },
+  filaPendienteTexto: { flex: 1, gap: 2 },
+  pasos: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  paso: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 },
+  pasoPunto: { width: 22, height: 22, borderRadius: 11, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  pasoNumero: { fontSize: 11, lineHeight: 14, fontFamily: 'JetBrainsMono_700Bold' },
+  pasoTexto: { fontSize: 12, lineHeight: 17, fontFamily: 'JetBrainsMono_500Medium', flexShrink: 1 },
   dividido: { flex: 1 },
-  cabeceraDividida: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 8, gap: 6 },
+  cabeceraDividida: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 8, gap: 8 },
   paneles: { flex: 1, flexDirection: 'row', gap: 16, paddingHorizontal: 16 },
   panelLista: { flexGrow: 4, flexShrink: 1, flexBasis: 0, minWidth: 280 },
   panelDetalle: { flexGrow: 6, flexShrink: 1, flexBasis: 0, minWidth: 320 },
-  contenidoPanel: { gap: 8, paddingBottom: 24 },
-  aviso: { borderWidth: 0.5, borderRadius: 10, padding: 10 },
-  pie: { borderTopWidth: 0.5, paddingHorizontal: 16, paddingTop: 10 },
+  contenidoPanel: { gap: 12, paddingBottom: 24 },
+  aviso: { borderWidth: 1, borderRadius: 12, padding: 12 },
+  pie: { borderTopWidth: 1, paddingHorizontal: 16, paddingTop: 12 },
   pieInner: { gap: 8 },
   filaPie: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  volver: { width: 56, minHeight: 44, borderWidth: 1, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   accionPrincipal: { flexGrow: 1, flexShrink: 1, flexBasis: 0 },
 });

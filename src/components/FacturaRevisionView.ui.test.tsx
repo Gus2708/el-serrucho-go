@@ -171,7 +171,8 @@ function rutaDe(id: string): Ruta {
   if (/^revision-(tipo-.*|decision-precioIncluyeIva-.*)$/.test(id)) return { etapa: 'productos', despliegues: ['revision-ajustes-cambiar', 'revision-preguntas-cambiar'] };
   if (/^revision-(iva|descuento)-factura-.*$/.test(id)) return { etapa: 'productos', despliegues: ['revision-ajustes-cambiar'] };
   if (/^revision-(diferencias|pos|impacto-.*)$/.test(id)) return { etapa: 'compra', despliegues: ['revision-detalles-tecnicos'] };
-  if (/^revision-(totales|por-tasa|bloqueos|guardar|aprobar|materializar|motivo-guardado|pvp-pendiente|decision-.*)$/.test(id)) return { etapa: 'compra', despliegues: [] };
+  if (/^revision-(totales|por-tasa|bloqueos|guardar|aprobar|materializar|pvp-pendiente|decision-.*|ir-linea-.*|ir-precio-.*|ir-leer)$/.test(id)) return { etapa: 'compra', despliegues: [] };
+  if (id === 'revision-motivo-guardado') return { etapa: 'compra', despliegues: ['revision-motivo-abrir'] };
   return { etapa: null, despliegues: [] };
 }
 
@@ -313,7 +314,7 @@ describe('barcode capture safety', () => {
     await pressId('revision-linea-3-candidato-AB-9');
     expect(textOf('revision-linea-3-pendiente')).toMatch(/Deshacer elección/);
     await pressId('revision-linea-3-pendiente');
-    expect(textOf('revision-linea-3-decision')).toMatch(/Sin decidir/);
+    expect(textOf('revision-linea-3-estado')).toBe('Elige el producto');
     expect(textOf('revision-linea-3-nuevo-aplicar')).toMatch(/Marcar como nuevo/);
   });
   async function ready(repo: Mocks, over: Partial<FacturaRevisionViewProps> = {}) {
@@ -552,8 +553,9 @@ describe('review from an extraction', () => {
   it('keeps OCR confidence separate from the association decision, which starts pending (never new)', async () => {
     const repo = fakeRepo();
     await startRevision(repo);
-    expect(textOf('revision-linea-1-decision')).toMatch(/Sin decidir/);
-    expect(textOf('revision-linea-1-decision')).not.toMatch(/nuevo/i);
+    expect(textOf('revision-linea-1-estado')).toBe('Elige el producto');
+    expect(textOf('revision-linea-1-estado')).toBe('Elige el producto');
+    expect(maybeId('revision-linea-1-decision')).toBeNull();
     expect(textOf('revision-linea-1-ocr')).not.toMatch(/Sin decidir/);
   });
 
@@ -562,7 +564,7 @@ describe('review from an extraction', () => {
     await startRevision(repo);
     expect(repo.buscarCandidatos).toHaveBeenCalledTimes(1);
     expect(await findId('revision-linea-1-candidato-00123')).toBeTruthy();
-    expect(textOf('revision-linea-1-decision')).toMatch(/Sin decidir/);
+    expect(textOf('revision-linea-1-estado')).toBe('Elige el producto');
     await pressId('revision-linea-1-candidato-00123');
     expect(textOf('revision-linea-1-decision')).toMatch(/00123/);
     expect(textOf('revision-linea-1-decision')).toMatch(/sugerencia/i);
@@ -584,8 +586,9 @@ describe('review from an extraction', () => {
     await startRevision(repo, {}, extraction);
 
     expect(await findId('revision-linea-1-candidato-CAT-1')).toBeTruthy();
-    expect(textOf('revision-linea-1-decision')).toMatch(/Sin decidir/);
-    expect(textOf('revision-linea-1-decision')).not.toMatch(/CAT-1/);
+    expect(textOf('revision-linea-1-estado')).toBe('Elige el producto');
+    expect(textOf('revision-linea-1-estado')).toBe('Elige el producto');
+    expect(maybeId('revision-linea-1-decision')).toBeNull();
     await pressId('revision-linea-1-candidato-CAT-1');
     expect(textOf('revision-linea-1-decision')).toMatch(/Asociado a CAT-1/);
     expect(textOf('revision-linea-1-decision')).toMatch(/sugerencia/i);
@@ -595,7 +598,7 @@ describe('review from an extraction', () => {
     const repo = fakeRepo({ buscarCandidatos: jest.fn(async () => ({ productos: [], parcial: false })) });
     await startRevision(repo);
     expect(await findId('revision-linea-3-sin-candidatos')).toBeTruthy();
-    expect(textOf('revision-linea-3-decision')).toMatch(/Sin decidir/);
+    expect(textOf('revision-linea-3-estado')).toBe('Elige el producto');
   });
 
   it('reports a partial catalog as unknown instead of implying there is no product', async () => {
@@ -750,7 +753,7 @@ describe('calculation, blockers and approval', () => {
     await startRevision(repo);
     await confirmEverything();
     await pressId('revision-decision-precioIncluyeIva-si');
-    expect(textOf('revision-bloqueos')).toMatch(/división.*exacta|no es exacta/i);
+    expect(byId('revision-ir-linea-1').props.accessibilityHint).toMatch(/división.*exacta|no es exacta/i);
     expect(textOf('revision-totales')).toMatch(/desconocido/i);
   });
 
@@ -1405,7 +1408,7 @@ describe('guided review: Leer', () => {
     repo.leerExtracciones.mockResolvedValue([extraccionRow()]);
     await openView(repo);
     expect(textoDeId(`revision-iniciar-${EXT}`)).toBe('Ver productos encontrados');
-    expect(textoDeId('revision-estado')).toBe('Aún no se buscaron los productos');
+    expect(textoDeId('revision-estado')).toBe('Productos encontrados: falta revisarlos');
     expect(aqui('revision-resumen')).toBe(false);
 
     await pulsarYa(`revision-iniciar-${EXT}`);
@@ -1601,7 +1604,7 @@ describe('guided review: Productos', () => {
     expect(textoDeId('revision-linea-3-decision')).toMatch(/Asociado a AB-9/);
     await pulsarYa('revision-linea-3-cambiar-producto');
     await pulsarYa('revision-linea-3-pendiente');
-    expect(textoDeId('revision-linea-3-decision')).toMatch(/Sin decidir/);
+    expect(textoDeId('revision-linea-3-estado')).toBe('Elige el producto');
     await pulsarYa('revision-linea-3-nuevo-abrir');
     await escribirYa('revision-linea-3-nuevo-motivo', 'No está en el inventario');
     await pulsarYa('revision-linea-3-nuevo-aplicar');
@@ -1663,7 +1666,7 @@ describe('guided review: Productos', () => {
     expect(textoDeId('revision-linea-3-estado')).toBe('Elige el producto');
     await pulsarYa('revision-linea-3-abrir');
     expect(textoDeId('revision-linea-3-sin-candidatos')).toMatch(/no prueba que el producto no exista/);
-    expect(textoDeId('revision-linea-3-decision')).toMatch(/Sin decidir/);
+    expect(textoDeId('revision-linea-3-estado')).toBe('Elige el producto');
   });
 
   it('does not contradict the barcode roles: a new line gets the scan as Código, only an existing product offers the printed code', async () => {
@@ -1763,7 +1766,7 @@ describe('guided review: Compra', () => {
     await aCompra();
     expect(screen.getByText('¿Tienes todas las hojas de la factura?')).toBeTruthy();
     expect(screen.getByText('¿Recibiste toda la mercancía?')).toBeTruthy();
-    expect(textoDeId('revision-bloqueos')).toMatch(/Producto 1: Falta elegir el producto del inventario/);
+    expect(byId('revision-ir-linea-1').props.accessibilityHint).toMatch(/Falta elegir el producto del inventario/);
     await pulsarYa('revision-ir-linea-1');
     expect(etapaActual()).toBe('productos');
     expect(desplegado('revision-linea-1-abrir')).toBe(true);
@@ -2152,13 +2155,13 @@ describe('post-E2E: blockers stay with their own line', () => {
     for (const n of [1, 2, 3]) {
       const grupo = screen.getByTestId(`revision-bloqueos-linea-${n}`);
       const texto = textoDe(grupo);
-      expect(texto).toContain(`Producto ${n} · Falta: producto, IVA, unidades`);
-      expect(texto).toContain(`Producto ${n}: Falta elegir el producto del inventario.`);
-      expect(texto).toContain(`Producto ${n}: Falta la tasa de IVA.`);
-      expect(texto).toContain(`Producto ${n}: Falta indicar cuántas unidades trae cada una.`);
+      const pista = within(grupo).getByTestId(`revision-ir-linea-${n}`).props.accessibilityHint as string;
+      expect(texto).toContain(`Producto ${n} · producto, IVA, unidades`);
+      expect(pista).toContain('Falta elegir el producto del inventario.');
+      expect(pista).toContain('Falta la tasa de IVA.');
+      expect(pista).toContain('Falta indicar cuántas unidades trae cada una.');
       for (const otro of [1, 2, 3].filter(m => m !== n)) expect(texto).not.toContain(`Producto ${otro}`);
-      expect(within(grupo).getByTestId(`revision-ir-linea-${n}`)).toBeTruthy();
-      expect(within(grupo).getAllByText(/^Ir al producto/)).toHaveLength(1);
+      expect(within(grupo).getAllByRole('button')).toHaveLength(1);
     }
     await pulsarYa('revision-ir-linea-2');
     expect(etapaActual()).toBe('productos');
@@ -2683,7 +2686,7 @@ describe('existing product price and inventory search (S6/S7)', () => {
     await pressId('producto-picker-cerrar');
     expect(maybeId('producto-picker')).toBeNull();
     expect(maybeId('revision-linea-1-manual-elegido')).toBeNull();
-    expect(textOf('revision-linea-1-decision')).toMatch(/Sin decidir/);
+    expect(textOf('revision-linea-1-estado')).toBe('Elige el producto');
     await pressId('revision-guardar');
     expect(guardada(repo).lineas[0]).toMatchObject({ asociacion: { tipo: 'pendiente', codigoInterno: null, evidencia: null, motivo: null } });
     expect(guardada(repo).lineas[0]).not.toHaveProperty('precioVenta');
@@ -2702,7 +2705,7 @@ describe('existing product price and inventory search (S6/S7)', () => {
     await settle();
     await pressId('revision-linea-1-manual-motivo-sugerido');
     await pressId('revision-linea-1-manual-aplicar');
-    expect(textOf('revision-linea-1-decision')).toMatch(/Sin decidir/);
+    expect(textOf('revision-linea-1-estado')).toBe('Elige el producto');
     expect(textOf('revision-linea-1-manual-aviso')).toBe('Esta elección quedó desactualizada: busca el producto de nuevo.');
     expect(maybeId('revision-linea-1-manual-elegido')).toBeNull();
   });
@@ -2729,7 +2732,8 @@ describe('existing product price and inventory search (S6/S7)', () => {
     expect(textOf('revision-accion-razon')).toBe('Falta el precio de venta de 3 productos existentes: usa el precio actual o escribe uno.');
     // The checklist agrees with the footer: no "Sin bloqueos" while prices are pending (NEW-V3).
     expect(textOf('revision-bloqueos')).not.toContain('Sin bloqueos');
-    expect(textOf('revision-precios-pendientes')).toBe('Precio de venta · Falta en los productos 1, 2, 3Usa el precio actual del inventario o escribe uno.Ir al producto 1Ir al producto 2Ir al producto 3');
+    expect(textOf('revision-precios-pendientes')).toBe('Producto 1 · precio de ventaProducto 2 · precio de ventaProducto 3 · precio de venta');
+    expect(byId('revision-ir-precio-1').props.accessibilityHint).toMatch(/Usa el precio actual del inventario o escribe uno\./);
     expect(noSePuede('revision-materializar')).toBe(true);
     await pressId('revision-volver');
     await pressId('revision-linea-1-abrir');
@@ -2863,7 +2867,7 @@ describe('post-E2E: read header and document access', () => {
     expect(textOf('revision-agregar-manual')).toBe('Agregar producto que falta');
     await typeId('revision-linea-3-pvp-valor', '12,5');
     expect(textOf('revision-pvp-pendiente')).toMatch(/Corrige el precio de venta del producto 3 .*antes de guardar o confirmar\./);
-    expect(textOf('revision-bloqueos')).toContain('Producto 1: Falta elegir el producto del inventario.');
+    expect(byId('revision-ir-linea-1').props.accessibilityHint).toContain('Falta elegir el producto del inventario.');
     expect(repo.guardarRevision).not.toHaveBeenCalled();
   });
 
@@ -2961,7 +2965,7 @@ describe('visual correction layout, legibility and neutral hierarchy', () => {
     }))]);
     await openView(repo, { etapa: 'productos', onVerDocumento: jest.fn() });
 
-    expect(StyleSheet.flatten(screen.getByTestId('revision-productos-barra').props.style).flexDirection).toBe('row');
+    expect(within(screen.getByTestId('revision-productos-barra')).getByRole('progressbar').props.accessibilityValue).toMatchObject({ min: 0, now: 0 });
     expect(StyleSheet.flatten(screen.getByTestId('revision-productos-acciones').props.style).flexDirection).toBe('row');
     expect(screen.getByTestId('revision-ver-documento')).toBeTruthy();
     expect(screen.getByTestId('revision-ir-compra')).toBeTruthy();
@@ -3019,14 +3023,75 @@ describe('visual correction layout, legibility and neutral hierarchy', () => {
     expect(StyleSheet.flatten(verDoc.props.style).borderColor).toBe(elSerrucho.colors.border);
     expect(StyleSheet.flatten(within(verDoc).getByText('Ver factura').props.style).color).toBe(elSerrucho.colors.text);
 
-    expect(StyleSheet.flatten(filtroFaltan.props.style).borderColor).toBe(elSerrucho.colors.border);
+    expect(StyleSheet.flatten(filtroFaltan.props.style).backgroundColor).toBe('transparent');
     expect(StyleSheet.flatten(within(filtroFaltan).getByText('Faltan (3)').props.style).color).toBe(elSerrucho.colors.text);
 
-    expect(StyleSheet.flatten(filtroTodos.props.style).borderColor).toBe(elSerrucho.colors.primary);
     expect(StyleSheet.flatten(filtroTodos.props.style).backgroundColor).toBe(elSerrucho.colors.primaryFaded);
     expect(StyleSheet.flatten(within(filtroTodos).getByText('Todos (3)').props.style).color).toBe(elSerrucho.colors.primary);
 
     expect(StyleSheet.flatten(primaria.props.style).backgroundColor).toBe(elSerrucho.colors.primary);
     expect(StyleSheet.flatten(within(primaria).getByText('Revisar siguiente (3 faltan)').props.style).color).toBe(elSerrucho.colors.onPrimary);
+  });
+});
+
+// ── Invoice UX redesign (T2): one status, one data card, one row per pending item ──
+
+describe('redesign: Productos status and invoice data card', () => {
+  it('never says the products were not searched while found products wait to be reviewed', async () => {
+    const repo = fakeRepo();
+    repo.leerExtracciones.mockResolvedValue([extraccionRow()]);
+    await openView(repo);
+    expect(textoDeId('revision-estado')).not.toMatch(/Aún no se buscaron/);
+    expect(textoDeId('revision-estado')).toBe('Productos encontrados: falta revisarlos');
+  });
+
+  it('keeps every invoice-level question in ONE "Datos de la factura" card that collapses to a one-line summary with Editar', async () => {
+    const repo = fakeRepo();
+    await revisarLeido(repo);
+    await aProductos();
+    expect(screen.getAllByTestId('revision-ajustes-factura')).toHaveLength(1);
+    const abierta = within(screen.getByTestId('revision-ajustes-factura'));
+    expect(abierta.getByText('Datos de la factura')).toBeTruthy();
+    for (const id of ['revision-tipo-factura', 'revision-decision-precioIncluyeIva-si', 'revision-iva-factura-16', 'revision-lote-factor-uno', 'revision-descuento-factura-cambiar']) {
+      expect(abierta.getByTestId(id)).toBeTruthy();
+    }
+
+    await pulsarYa('revision-tipo-factura');
+    await pulsarYa('revision-decision-precioIncluyeIva-no');
+    await pulsarYa('revision-descuento-factura-cambiar');
+    await escribirYa('revision-descuento-factura-valor', '10');
+    await pulsarYa('revision-descuento-factura-aplicar');
+    await pulsarYa('revision-lote-factor-uno');
+    await pulsarYa('revision-lote-factor-aplicar');
+    await pulsarYa('revision-iva-factura-16');
+    await pulsarYa('revision-iva-factura-aplicar');
+
+    const resumen = within(screen.getByTestId('revision-ajustes-factura'));
+    expect(resumen.queryByText('Datos de la factura')).toBeNull();
+    expect(resumen.getAllByRole('button').map(boton => boton.props.testID)).toEqual(['revision-ajustes-cambiar']);
+    expect(resumen.getByText('Editar')).toBeTruthy();
+    expect(textoDeId('revision-ajustes-resumen-documento')).toBe('Factura · precios sin IVA');
+    expect(textoDeId('revision-ajustes-resumen-valores')).toBe('IVA 16 % · Descuento 10 %');
+  });
+});
+
+describe('redesign: Compra pending list', () => {
+  it('shows exactly one tappable row per blocked product, with its reasons in the hint instead of repeated bullets', async () => {
+    const repo = fakeRepo();
+    await revisarLeido(repo);
+    await aCompra();
+    for (const n of [1, 2, 3]) {
+      const fila = screen.getByTestId(`revision-ir-linea-${n}`);
+      expect(textoDe(fila)).toContain(`Producto ${n} · producto, IVA, unidades`);
+      expect(fila.props.accessibilityHint).toContain('Falta elegir el producto del inventario.');
+      expect(fila.props.accessibilityHint).toContain('Falta la tasa de IVA.');
+      expect(screen.getAllByTestId(`revision-ir-linea-${n}`)).toHaveLength(1);
+    }
+    expect(screen.queryAllByText(/^• /)).toHaveLength(0);
+    expect(textoDeId('revision-bloqueos')).not.toMatch(/Producto \d+: /);
+    expect(screen.queryAllByText(/^Ir al producto/)).toHaveLength(0);
+    await pulsarYa('revision-ir-linea-2');
+    expect(etapaActual()).toBe('productos');
+    expect(desplegado('revision-linea-2-abrir')).toBe(true);
   });
 });

@@ -90,14 +90,14 @@ export default function FacturaProductosSkeleton({
 }
 
 const styles = StyleSheet.create({
-  wrap: { gap: 10 },
+  wrap: { gap: 8 },
   label: { fontSize: scaleFont(12), fontFamily: 'JetBrainsMono_500Medium' },
-  card: { borderWidth: 0.5, borderRadius: 12, padding: 12, gap: 12 },
+  card: { borderWidth: 1, borderRadius: 12, padding: 12, gap: 12 },
   topRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 },
   titleCol: { flex: 1, gap: 6 },
   barTitle: { height: 14, width: '78%', borderRadius: 6 },
   barSub: { height: 11, width: '46%', borderRadius: 5 },
   pill: { height: 22, width: 74, borderRadius: 999 },
   metricsRow: { flexDirection: 'row', gap: 10 },
-  metricBox: { flex: 1, height: 36, borderRadius: 8 },
+  metricBox: { flex: 1, height: 36, borderRadius: 12 },
 });

@@ -63,7 +63,7 @@ describe('saved feedback suggestions', () => {
     const repo = fakeRepo({ buscarCandidatos: jest.fn(async () => ({ productos: [product], parcial: false, feedback: [hint] })) });
     await startRevision(repo);
     expect(textOf('revision-linea-1-feedback')).toMatch(decision === 'confirmado' ? /PAST/ : /nuevo/);
-    expect(textOf('revision-linea-1-decision')).toMatch(/pendiente|Sin decidir/i);
+    expect(textOf('revision-linea-1-estado')).toBe('Elige el producto');
   });
   it('ignores saved feedback from a previous invoice generation', async () => {
     const late = deferred<any>();
@@ -108,7 +108,7 @@ describe('saved feedback suggestions', () => {
     const repo = fakeRepo({ buscarCandidatos: jest.fn(async () => withAlias) });
     await startRevision(repo);
     expect(textOf('revision-linea-1-tarjeta-PAST')).toContain('Alias del proveedor');
-    expect(textOf('revision-linea-1-decision')).toMatch(/pendiente|Sin decidir/i);
+    expect(textOf('revision-linea-1-estado')).toBe('Elige el producto');
   });
 
   it('ignores an alias returned without the current-invoice supplier scope', async () => {
@@ -273,7 +273,8 @@ function rutaDe(id: string): Ruta {
   if (/^revision-(tipo-.*|decision-precioIncluyeIva-.*)$/.test(id)) return { etapa: 'productos', despliegues: ['revision-ajustes-cambiar', 'revision-preguntas-cambiar'] };
   if (/^revision-(iva|descuento)-factura-.*$/.test(id)) return { etapa: 'productos', despliegues: ['revision-ajustes-cambiar'] };
   if (/^revision-(diferencias|pos|impacto-.*)$/.test(id)) return { etapa: 'compra', despliegues: ['revision-detalles-tecnicos'] };
-  if (/^revision-(totales|por-tasa|bloqueos|guardar|aprobar|materializar|motivo-guardado|pvp-pendiente|decision-.*)$/.test(id)) return { etapa: 'compra', despliegues: [] };
+  if (/^revision-(totales|por-tasa|bloqueos|guardar|aprobar|materializar|pvp-pendiente|decision-.*|ir-linea-.*|ir-precio-.*|ir-leer)$/.test(id)) return { etapa: 'compra', despliegues: [] };
+  if (id === 'revision-motivo-guardado') return { etapa: 'compra', despliegues: ['revision-motivo-abrir'] };
   return { etapa: null, despliegues: [] };
 }
 
@@ -874,7 +875,7 @@ describe('B4 assisted add-line action', () => {
     await pressId('revision-agregar-manual');
     expect(byId('revision-linea-m4')).toBeTruthy();
     expect(textOf('revision-linea-m4-descripcion-corregido')).toContain('Adhesivo omitido');
-    expect(textOf('revision-bloqueos')).toMatch(/elegir el producto del inventario/i);
+    expect(byId('revision-ir-linea-m4').props.accessibilityHint).toMatch(/elegir el producto del inventario/i);
 
     // Correct the new row, resolve its decisions, and the totals include it exactly.
     await typeId('revision-linea-m4-cantidad-valor', '3');
