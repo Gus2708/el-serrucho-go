@@ -138,24 +138,24 @@ function accionCompra(s: SituacionRevision): AccionPrincipal {
   if (s.materializando) return accion('preparar', 'Preparando borrador…', true);
   if (s.ocupado === 'guardando') return accion('guardar', 'Guardando…', true);
   if (s.ocupado === 'aprobando') return accion('aprobar', 'Confirmando…', true);
+  if (s.conflicto) {
+    return accion(s.sucio ? 'guardar' : 'preparar', s.sucio ? 'Guardar cambios' : 'Crear borrador de compra', true, 'Hay una versión más reciente en el servidor: recárgala para continuar.');
+  }
+  if (s.hayBorradorPrecio) {
+    return accion(s.sucio ? 'guardar' : 'preparar', s.sucio ? 'Guardar cambios' : 'Crear borrador de compra', true, 'Corrige o borra el precio de venta no válido para continuar.');
+  }
+  if (s.editorDirty) {
+    return accion('preparar', 'Crear borrador de compra', true, 'Guarda los cambios de la factura antes de preparar la compra.');
+  }
+  if (s.sinBloqueos && preciosPendientes === 0 && (s.puedeMaterializar || s.puedeAprobar || s.puedeGuardar)) {
+    return accion('preparar', 'Crear borrador de compra');
+  }
   if (s.sucio) {
-    if (s.conflicto) return accion('guardar', 'Guardar cambios', true, 'Hay una versión más reciente en el servidor: recárgala para continuar.');
-    if (s.hayBorradorPrecio) return accion('guardar', 'Guardar cambios', true, 'Corrige o borra el precio de venta no válido para guardar.');
     return accion('guardar', 'Guardar cambios', !s.puedeGuardar, s.puedeGuardar ? null : 'Ahora no se puede guardar: espera a que termine la operación en curso o revisa la sesión.');
   }
-  if (!s.aprobada) {
-    if (s.hayBorradorPrecio) return accion('aprobar', 'Confirmar revisión', true, 'Corrige o borra el precio de venta no válido para confirmar.');
-    if (preciosPendientes > 0) return accion('aprobar', 'Confirmar revisión', true, razonPreciosPendientes(preciosPendientes));
-    if (s.puedeAprobar) return accion('aprobar', 'Confirmar revisión');
-    if (s.conflicto) return accion('aprobar', 'Confirmar revisión', true, 'Hay una versión más reciente en el servidor: recárgala para continuar.');
-    if (!s.sinBloqueos) return accion('aprobar', 'Confirmar revisión', true, 'Completa los datos que faltan para confirmar.');
-    if (s.editorDirty) return accion('aprobar', 'Confirmar revisión', true, 'Guarda los cambios de la factura antes de confirmar.');
-    return accion('aprobar', 'Confirmar revisión', true, 'Ahora no se puede confirmar: guarda los cambios o revisa la sesión.');
-  }
   if (preciosPendientes > 0) return accion('preparar', 'Crear borrador de compra', true, razonPreciosPendientes(preciosPendientes));
-  if (s.puedeMaterializar) return accion('preparar', 'Crear borrador de compra');
-  if (s.editorDirty) return accion('preparar', 'Crear borrador de compra', true, 'Guarda los cambios de la factura antes de preparar la compra.');
-  return accion('preparar', 'Crear borrador de compra', true, 'Cambiaste la factura: guarda los cambios y confirma de nuevo.');
+  if (!s.sinBloqueos) return accion('preparar', 'Crear borrador de compra', true, 'Completa los datos que faltan para crear la compra.');
+  return accion('preparar', 'Crear borrador de compra', true, s.aprobada ? 'Cambiaste la factura: guarda los cambios y confirma de nuevo.' : 'Ahora no se puede crear la compra: guarda los cambios o revisa la sesión.');
 }
 
 /** The single next step of the current stage. Null when the screen shows its own recovery control instead. */
@@ -243,7 +243,7 @@ export interface EstadoIvaFactura {
 
 function tasaIndicada(linea: LineaEfectiva): string | null {
   const iva = linea.campos.tasaIva;
-  return iva.corregido && iva.valor !== null ? iva.valor : null;
+  return iva.valor !== null ? iva.valor : null;
 }
 
 function compararTasas(a: string, b: string): number {

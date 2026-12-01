@@ -4,6 +4,7 @@ import {
   allocateLargestRemainder,
   cmpDecimal,
   divExactDecimal,
+  divRoundDecimal,
   isZeroDecimal,
   mulDecimal,
   negDecimal,
@@ -164,6 +165,17 @@ describe('facturaDecimal', () => {
       expect(toDecimalString(exact, 2)).toBe('123.40');
       expect(toDecimalString(quantized, 2)).toBe('120.00');
       expect(toDecimalString(subDecimal(exact, quantized), 2)).toBe('3.40');
+    });
+
+    it('divRoundDecimal divides and rounds commercially without failing on non-terminating quotients', () => {
+      expect(show(divRoundDecimal(d('5740'), d('116'), 2))).toBe('49.48');
+      expect(show(divRoundDecimal(d('100'), d('116'), 2))).toBe('0.86');
+      expect(show(divRoundDecimal(d('49.48'), d('100'), 4))).toBe('0.4948');
+      expect(show(divRoundDecimal(d('1'), d('3'), 4))).toBe('0.3333');
+      expect(show(divRoundDecimal(d('2'), d('3'), 4))).toBe('0.6667');
+      expect(show(divRoundDecimal(d('-2'), d('3'), 4))).toBe('-0.6667');
+      expect(show(divRoundDecimal(d('-0.001'), d('1'), 2))).toBe('0');
+      expect(divRoundDecimal(d('1'), d('0'), 2)).toBeNull();
     });
   });
 

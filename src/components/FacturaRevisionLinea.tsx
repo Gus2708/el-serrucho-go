@@ -145,6 +145,10 @@ function resumenElegido(asociacion: LineaEfectiva['asociacion'], descripcion: st
   return motivo ? [...lineas, `Motivo: ${motivo}`] : lineas;
 }
 
+function normalizarDecimal(entrada: string): string {
+  return entrada.replace(/,/g, '.');
+}
+
 /** Exact comparison of two decimal texts; an unreadable one is never "the same". */
 function mismoDecimal(a: string, b: string | null): boolean {
   const x = parseDecimal(a);
@@ -245,7 +249,7 @@ export default function FacturaRevisionLinea(props: FacturaRevisionLineaProps): 
   const esManual = efectiva.numeroLinea === null;
   const esNuevo = efectiva.asociacion.tipo === 'producto_nuevo';
   const iva = efectiva.campos.tasaIva;
-  const ivaIndicado = iva.corregido && iva.valor !== null;
+  const ivaIndicado = iva.valor !== null;
   // Unconverted amounts stay internal: no figure is shown until a conversion to USD is approved.
   const oculto = esUsd ? null : avisoImporteOculto(moneda);
   const monto = (valor: string | null): string => oculto ?? formatoUsdExacto(valor);
@@ -259,7 +263,8 @@ export default function FacturaRevisionLinea(props: FacturaRevisionLineaProps): 
   // A picked inventory product starts from its current shelf price; the field edits that price until it is applied.
   const elegidoPendiente = inventario.producto;
   const textoPendiente = textoPrecioPendiente();
-  const pendienteInvalido = textoPendiente !== null && textoPendiente.trim() !== '' && !precioVentaValido(textoPendiente.trim());
+  const textoPendienteNormalizado = textoPendiente === null ? null : normalizarDecimal(textoPendiente).trim();
+  const pendienteInvalido = textoPendienteNormalizado !== null && textoPendienteNormalizado !== '' && !precioVentaValido(textoPendienteNormalizado);
   const descripcion = efectiva.campos.descripcion.valor;
   const cantidad = efectiva.campos.cantidad.valor;
   const titulo = `${esManual ? 'Manual' : '#'}${numero} ${descripcion ?? 'Sin descripción'}`;
@@ -275,7 +280,7 @@ export default function FacturaRevisionLinea(props: FacturaRevisionLineaProps): 
   // Valid text (or a blank, which restores the default) is stored at once, so Guardar never depends on a blur.
   // Text that cannot be stored stays here as a draft the view uses to block saving: it is never replaced by the suggestion.
   function cambiarPrecio(entrada: string): void {
-    const texto = entrada.trim();
+    const texto = normalizarDecimal(entrada).trim();
     if (texto !== '' && !precioVentaValido(texto)) {
       onBorradorPrecio(lineaId, entrada);
       return;
@@ -303,12 +308,12 @@ export default function FacturaRevisionLinea(props: FacturaRevisionLineaProps): 
   }
 
   function cambiarPrecioPendiente(texto: string): void {
-    if (elegidoPendiente) setPrecioPendiente({ codigo: elegidoPendiente.codigo_interno, texto });
+    if (elegidoPendiente) setPrecioPendiente({ codigo: elegidoPendiente.codigo_interno, texto: normalizarDecimal(texto) });
   }
 
   /** The price the margin is measured on: the one in the field, or the suggestion a new product would use. */
   function precioParaMargen(): string | null {
-    if (textoPendiente !== null) return pendienteInvalido ? null : textoPendiente.trim();
+    if (textoPendienteNormalizado !== null) return pendienteInvalido ? null : textoPendienteNormalizado;
     if (borradorPrecio !== undefined) return null;
     if (existente) return precioVenta ?? actual;
     return aplicado?.valor ?? null;
@@ -316,7 +321,7 @@ export default function FacturaRevisionLinea(props: FacturaRevisionLineaProps): 
 
   function estadoPrecio(): { texto: string; tono: 'danger' | 'muted' | 'warning' } {
     if (borradorPrecio !== undefined || pendienteInvalido) {
-      return { texto: 'Precio no válido. Usa punto decimal, mayor que 0, hasta 12 enteros y 8 decimales. Corrígelo o bórralo para continuar.', tono: 'danger' };
+      return { texto: 'Precio no válido. Escribe un número mayor que 0 (hasta 12 enteros y 8 decimales). Corrígelo o bórralo para continuar.', tono: 'danger' };
     }
     if (textoPendiente !== null) return { texto: 'El precio se guarda al usar este producto.', tono: 'muted' };
     if (existente) return estadoPrecioExistente();
@@ -417,13 +422,12 @@ export default function FacturaRevisionLinea(props: FacturaRevisionLineaProps): 
           <View style={styles.panel}>
             <Texto small tone="muted">No se crea el producto ahora.</Texto>
             <Boton testID={`${id}-nuevo-motivo-sugerido`} label="No existe en el inventario" onPress={() => setNuevoMotivo('No existe en el inventario')} />
-            <Entrada testID={`${id}-nuevo-motivo`} label="Motivo: es un producto nuevo" value={nuevoMotivo} onChangeText={setNuevoMotivo} />
+            <Entrada testID={`${id}-nuevo-motivo`} label="Motivo: es un producto nuevo (opcional)" value={nuevoMotivo} onChangeText={setNuevoMotivo} />
             <Boton
               testID={`${id}-nuevo-aplicar`}
               label="Marcar como nuevo"
-              disabled={nuevoMotivo.trim() === ''}
               onPress={() => {
-                if (onMarcarNuevo(nuevoMotivo.trim()).ok) setNuevoMotivo('');
+                if (onMarcarNuevo(nuevoMotivo.trim() || 'Producto nuevo').ok) setNuevoMotivo('');
               }}
             />
           </View>
@@ -453,14 +457,14 @@ export default function FacturaRevisionLinea(props: FacturaRevisionLineaProps): 
           </View>
         ) : null}
         <Boton testID={`${id}-manual-motivo-sugerido`} label="La sugerencia era otro producto" onPress={() => setManualMotivo('La sugerencia era otro producto')} />
-        <Entrada testID={`${id}-manual-motivo`} label="Por qué elegiste este producto" value={manualMotivo} onChangeText={setManualMotivo} />
+        <Entrada testID={`${id}-manual-motivo`} label="Por qué elegiste este producto (opcional)" value={manualMotivo} onChangeText={setManualMotivo} />
         <Boton
           testID={`${id}-manual-aplicar`}
           label="Usar este producto"
-          disabled={elegido === null || manualMotivo.trim() === '' || pendienteInvalido}
+          disabled={elegido === null || pendienteInvalido}
           onPress={() => {
-            const precio = textoPendiente?.trim() || null;
-            if (!onAsociarManual(manualMotivo.trim(), precio).ok) return;
+            const precio = textoPendienteNormalizado || null;
+            if (!onAsociarManual(manualMotivo.trim() || 'Seleccionado manualmente', precio).ok) return;
             setManualMotivo('');
             setPrecioPendiente(null);
           }}
@@ -477,10 +481,10 @@ export default function FacturaRevisionLinea(props: FacturaRevisionLineaProps): 
         <Texto testID={`revision-iva-${llave}-estado`} tone={ivaIndicado ? 'text' : 'warning'}>
           {ivaIndicado ? `Indicado: ${iva.valor} %` : 'Sin definir'}
         </Texto>
-        {iva.original !== null ? <Texto small tone="muted">{`El documento indica IVA ${iva.original}. Es solo referencia: confírmalo tú.`}</Texto> : null}
+        {iva.original !== null ? <Texto small tone="muted">{iva.corregido ? `El documento indica IVA ${iva.original}.` : `IVA leído del documento: ${iva.original} %. Puedes cambiarlo si no corresponde.`}</Texto> : null}
         <View style={styles.fila}>
           {TASAS_IVA.map(tasa => (
-            <Boton key={tasa} testID={`revision-iva-${llave}-${tasa}`} label={`${tasa} %`} selected={iva.corregido && iva.valor === tasa} onPress={() => indicarIva(tasa)} />
+            <Boton key={tasa} testID={`revision-iva-${llave}-${tasa}`} label={`${tasa} %`} selected={iva.valor === tasa} onPress={() => indicarIva(tasa)} />
           ))}
           <BotonDespliegue testID={`revision-iva-${llave}-otro`} label="Otro…" abierto={otroIva} onPress={() => setOtroIva(actual => !actual)} />
         </View>
@@ -530,8 +534,8 @@ export default function FacturaRevisionLinea(props: FacturaRevisionLineaProps): 
         </View>
         {otroFactor ? (
           <View style={styles.panel}>
-            <Entrada testID={`${id}-factor-valor`} label="Unidades que trae cada una" value={factor} keyboardType="decimal-pad" onChangeText={setFactor} />
-            <Boton testID={`${id}-factor-aplicar`} label="Guardar" disabled={factor.trim() === ''} onPress={() => { onEditar({ tipo: 'factor_conversion', lineaId, valor: factor.trim() }); setFactor(''); }} />
+            <Entrada testID={`${id}-factor-valor`} label="Unidades que trae cada una" value={factor} keyboardType="decimal-pad" onChangeText={v => setFactor(normalizarDecimal(v))} />
+            <Boton testID={`${id}-factor-aplicar`} label="Guardar" disabled={normalizarDecimal(factor).trim() === ''} onPress={() => { onEditar({ tipo: 'factor_conversion', lineaId, valor: normalizarDecimal(factor).trim() }); setFactor(''); }} />
           </View>
         ) : null}
       </Seccion>
@@ -637,15 +641,22 @@ export default function FacturaRevisionLinea(props: FacturaRevisionLineaProps): 
 
   /** The same margin pill as Compras: IVA-aware, red below 0 %, orange below 15 %, green otherwise. */
   function renderMargen(): React.JSX.Element {
-    const margen = margenGanancia(precioParaMargen(), costoNetoUnitario);
+    const precio = precioParaMargen();
+    const margen = margenGanancia(precio, costoNetoUnitario);
     const color = colorMargen(margen);
     let icono: 'alert-circle' | 'trending-down' | 'trending-up' = 'trending-up';
     if (margen === null) icono = 'alert-circle';
     else if (margen < 0) icono = 'trending-down';
+    const tieneCostoYPrecio = Number(efectiva.campos.precioUnitario.valor ?? Number.NaN) > 0 && Number(precio ?? Number.NaN) > 0;
+    const texto = margen !== null
+      ? `${margen.toFixed(0)}% margen`
+      : tieneCostoYPrecio
+        ? 'define IVA/unidades'
+        : 'falta costo/precio';
     return (
       <View testID={`${id}-margen`} style={[styles.margen, { backgroundColor: color + '18', borderColor: color + '38' }]}>
         <Feather name={icono} size={11} color={color} />
-        <Text style={[styles.margenTexto, { color }]}>{margen === null ? 'falta costo/precio' : `${margen.toFixed(0)}% margen`}</Text>
+        <Text style={[styles.margenTexto, { color }]}>{texto}</Text>
       </View>
     );
   }
@@ -722,7 +733,7 @@ export default function FacturaRevisionLinea(props: FacturaRevisionLineaProps): 
         {estado === 'revisar' && bloqueos.length > 0 ? bloqueos.map((texto, i) => <Texto key={i} small tone="danger">{`• ${texto}`}</Texto>) : null}
         {renderProducto()}
         {estado === 'falta_codigo' ? <Texto small tone="warning">Escanea o escribe el código de barras del producto nuevo: sin él no se puede preparar el borrador de compra.</Texto> : null}
-        {esNuevo && props.capturaCodigo ? <FacturaCodigoBarrasNuevo key={props.capturaCodigo.contexto} {...props.capturaCodigo} id={id} /> : null}
+        {esNuevo && props.capturaCodigo ? <FacturaCodigoBarrasNuevo key={props.capturaCodigo.contexto} {...props.capturaCodigo} id={id} codigoFactura={codigo} /> : null}
         {ivaIndicado ? null : <Texto testID={`${id}-iva-factura-aviso`} small tone="warning">Falta el IVA: indícalo una vez en &quot;IVA de la factura&quot;, arriba.</Texto>}
         {renderUnidades()}
         {renderPrecioVenta()}

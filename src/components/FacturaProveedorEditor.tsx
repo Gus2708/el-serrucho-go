@@ -39,7 +39,9 @@ import {
 } from '../lib/facturaProveedor';
 import type { EditorController, FeedbackKind } from '../lib/facturaEditorController';
 import { FacturaError, mapFacturaError } from '../lib/facturaProveedorRepository';
-import { newUuid, pickFacturaDocument, type PickResult } from '../lib/facturaDocumentoPicker';
+import { detectDocumentMime } from '../lib/facturaDocumento';
+import { combinarPaginasEnPdf, type PaginaDocumento } from '../lib/facturaPaginasPdf';
+import { newUuid, pickFacturaDocument, pickFacturaImages, type PickResult } from '../lib/facturaDocumentoPicker';
 import {
   facturaBorradoresQueryKey,
   getFacturaSessionUid,
@@ -293,6 +295,8 @@ function EditorBody(props: FacturaProveedorEditorProps & { controller: EditorCon
   const [masDatosPedido, setMasDatosPedido] = useState<boolean>(false);
   const [manualPedido, setManualPedido] = useState<boolean>(false);
   const [camaraToken, setCamaraToken] = useState<number | null>(null);
+  const [modoCamara, setModoCamara] = useState<'reemplazar' | 'agregar'>('reemplazar');
+  const [paginasLocales, setPaginasLocales] = useState<PaginaDocumento[]>([]);
   const camaraGeneracion = useRef(0);
   const camaraActual = useRef<number | null>(null);
   const [visorToken, setVisorToken] = useState<number | null>(null);
@@ -420,8 +424,9 @@ function EditorBody(props: FacturaProveedorEditorProps & { controller: EditorCon
     return camaraToken !== null && camaraActual.current === camaraToken && getFacturaSessionUid() === ownerId;
   }
 
-  function abrirCamara(): void {
+  function abrirCamara(modo: 'reemplazar' | 'agregar' = 'reemplazar'): void {
     if (getFacturaSessionUid() !== ownerId) return;
+    setModoCamara(modo);
     camaraGeneracion.current += 1;
     camaraActual.current = camaraGeneracion.current;
     setCamaraToken(camaraGeneracion.current);
@@ -459,7 +464,7 @@ function EditorBody(props: FacturaProveedorEditorProps & { controller: EditorCon
     edit(current => updateLinea(current, lineaId, { [field]: value }));
   }
 
-  async function adjuntarResultado(picked: PickResult): Promise<void> {
+  async function adjuntarResultado(picked: PickResult, origenPaginas?: readonly PaginaDocumento[]): Promise<void> {
     if (!picked.ok) {
       notify('No se pudo adjuntar', picked.error);
       return;
@@ -469,9 +474,62 @@ function EditorBody(props: FacturaProveedorEditorProps & { controller: EditorCon
       notify('No se pudo adjuntar', outcome.message);
       return;
     }
+    if (outcome.status === 'attached') {
+      if (origenPaginas) {
+        setPaginasLocales([...origenPaginas]);
+      } else if (picked.paginas) {
+        setPaginasLocales([...picked.paginas]);
+      } else {
+        const mime = detectDocumentMime(picked.bytes);
+        setPaginasLocales(mime && mime.startsWith('image/') ? [{ bytes: picked.bytes, nombre: picked.nombre }] : []);
+      }
+    }
     setPreviewUrl(null);
     cerrarVisor();
     setNotice(outcome.status === 'attached' ? null : { tone: 'error', text: outcome.message });
+  }
+
+  async function cargarPaginaActualSiFalta(): Promise<PaginaDocumento[] | null> {
+    if (paginasLocales.length > 0) return paginasLocales;
+    if (draft.documento && draft.documento.mime.startsWith('image/')) {
+      const url = await facturaRepository.urlDocumento(draft.documento.path);
+      if (!url) return null;
+      const response = await fetch(url);
+      if (!response.ok) return null;
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      return [{ bytes, nombre: draft.documento.nombre }];
+    }
+    return null;
+  }
+
+  async function agregarPaginas(nuevas: readonly PaginaDocumento[]): Promise<void> {
+    if (getFacturaSessionUid() !== ownerId || nuevas.length === 0) return;
+    const existentes = await cargarPaginaActualSiFalta();
+    if (!existentes) {
+      notify('No se pudo agregar la hoja', 'No se pudieron leer las hojas anteriores.');
+      return;
+    }
+    const todas = [...existentes, ...nuevas];
+    const combinado = await combinarPaginasEnPdf(todas);
+    await adjuntarResultado(combinado, todas);
+  }
+
+  async function quitarPaginaLocal(indice: number): Promise<void> {
+    if (getFacturaSessionUid() !== ownerId) return;
+    const restantes = paginasLocales.filter((_, idx) => idx !== indice);
+    if (restantes.length === 0) {
+      handleRemoveDocument();
+      return;
+    }
+    setBusyDocument(true);
+    try {
+      const combinado = await combinarPaginasEnPdf(restantes);
+      await adjuntarResultado(combinado, restantes);
+    } catch (error) {
+      notify('No se pudo quitar la hoja', errorMessage(error));
+    } finally {
+      setBusyDocument(false);
+    }
   }
 
   async function recibirFoto(picked: PickResult): Promise<void> {
@@ -487,10 +545,56 @@ function EditorBody(props: FacturaProveedorEditorProps & { controller: EditorCon
     }
   }
 
+  async function recibirFotos(paginas: readonly PaginaDocumento[]): Promise<void> {
+    if (!fotoVigente()) return;
+    const modo = modoCamara;
+    cerrarCamara();
+    setBusyDocument(true);
+    try {
+      if (modo === 'agregar') {
+        await agregarPaginas(paginas);
+      } else {
+        const combinado = await combinarPaginasEnPdf(paginas);
+        await adjuntarResultado(combinado, paginas);
+      }
+    } catch (error) {
+      notify('No se pudo adjuntar', errorMessage(error));
+    } finally {
+      setBusyDocument(false);
+    }
+  }
+
   function usarArchivo(): void {
     if (!fotoVigente()) return;
+    const modo = modoCamara;
     cerrarCamara();
-    void handleAttach();
+    if (modo === 'agregar') void handleAgregarHojaArchivo();
+    else void handleAttach();
+  }
+
+  async function handleAgregarHojaArchivo(): Promise<void> {
+    setBusyDocument(true);
+    try {
+      const picked = await pickFacturaImages();
+      if (picked === null) return;
+      if (!picked.ok) {
+        notify('No se pudo adjuntar', picked.error);
+        return;
+      }
+      await agregarPaginas(picked.paginas);
+    } catch (error) {
+      notify('No se pudo adjuntar', errorMessage(error));
+    } finally {
+      setBusyDocument(false);
+    }
+  }
+
+  function abrirAgregarHoja(): void {
+    if (Platform.OS === 'web') {
+      void handleAgregarHojaArchivo();
+      return;
+    }
+    abrirCamara('agregar');
   }
 
   async function handleAttach(): Promise<void> {
@@ -507,6 +611,7 @@ function EditorBody(props: FacturaProveedorEditorProps & { controller: EditorCon
   }
 
   function handleRemoveDocument(): void {
+    setPaginasLocales([]);
     setPreviewUrl(null);
     cerrarVisor();
     edit(current => ({ ...current, documento: null }));
@@ -840,10 +945,16 @@ function EditorBody(props: FacturaProveedorEditorProps & { controller: EditorCon
                     <Feather name="eye" size={18} color={colors.textMuted} />
                   </PressableScale>
                   <View style={styles.actionsRow}>
-                    <PressableScale onPress={abrirCamara} disabled={busy || state.saving} dimmed={busy || state.saving} style={[styles.actionBtn, { borderColor: colors.border }]} accessibilityRole="button" accessibilityLabel="Tomar otra foto" testID="factura-tomar-foto">
+                    <PressableScale onPress={() => abrirCamara('reemplazar')} disabled={busy || state.saving} dimmed={busy || state.saving} style={[styles.actionBtn, { borderColor: colors.border }]} accessibilityRole="button" accessibilityLabel="Tomar otra foto" testID="factura-tomar-foto">
                       <Feather name="camera" size={16} color={colors.text} />
                       <Text style={[styles.actionText, { color: colors.text }]} numberOfLines={1}>Tomar otra</Text>
                     </PressableScale>
+                    {draft.documento.mime.startsWith('image/') || paginasLocales.length > 0 ? (
+                      <PressableScale onPress={abrirAgregarHoja} disabled={busy || state.saving} dimmed={busy || state.saving} style={[styles.actionBtnWide, { borderColor: colors.primary, backgroundColor: colors.primaryFaded }]} accessibilityRole="button" testID="factura-agregar-hoja">
+                        <Feather name="plus" size={16} color={colors.primary} />
+                        <Text style={[styles.actionText, { color: colors.primary }]} numberOfLines={1}>Agregar hoja</Text>
+                      </PressableScale>
+                    ) : null}
                     <PressableScale onPress={handleAttach} dimmed={busy} disabled={busy} style={[styles.actionBtnWide, { borderColor: colors.border }]} accessibilityRole="button" accessibilityLabel="Subir otro archivo" testID="factura-replace">
                       <Feather name="upload" size={16} color={colors.text} />
                       <Text style={[styles.actionText, { color: colors.text }]} numberOfLines={1}>Subir archivo</Text>
@@ -853,11 +964,30 @@ function EditorBody(props: FacturaProveedorEditorProps & { controller: EditorCon
                       <Text style={[styles.actionText, { color: colors.danger }]} numberOfLines={1}>Quitar</Text>
                     </PressableScale>
                   </View>
+                  {paginasLocales.length >= 2 ? (
+                    <View testID="factura-paginas-lista" style={styles.actionsWrap}>
+                      {paginasLocales.map((_, idx) => (
+                        <PressableScale
+                          key={`hoja-${idx + 1}`}
+                          onPress={() => { void quitarPaginaLocal(idx); }}
+                          disabled={busy}
+                          dimmed={busy}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Quitar hoja ${idx + 1}`}
+                          testID={`factura-pagina-quitar-${idx + 1}`}
+                          style={[styles.pageChip, { borderColor: colors.border, backgroundColor: colors.bg }]}
+                        >
+                          <Text style={[styles.pageChipText, { color: colors.text }]}>{`Hoja ${idx + 1}`}</Text>
+                          <Feather name="x" size={12} color={colors.textMuted} />
+                        </PressableScale>
+                      ))}
+                    </View>
+                  ) : null}
                 </>
               ) : (
                 <View style={styles.docActionsRow}>
                   <PressableScale
-                    onPress={abrirCamara}
+                    onPress={() => abrirCamara('reemplazar')}
                     disabled={busy || state.saving}
                     dimmed={busy || state.saving}
                     style={[
@@ -890,7 +1020,7 @@ function EditorBody(props: FacturaProveedorEditorProps & { controller: EditorCon
                   </PressableScale>
                 </View>
               )}
-              <Text style={[styles.hint, { color: colors.textMuted }]}>Privado · máx. 10 MB · se lee solo si lo pides</Text>
+              <Text style={[styles.hint, { color: colors.textMuted }]}>Privado · máx. 10 MB · puedes combinar varias hojas en PDF · se lee solo si lo pides</Text>
             </View>
           </View>
 
@@ -1101,9 +1231,13 @@ function EditorBody(props: FacturaProveedorEditorProps & { controller: EditorCon
 
       <FacturaCamaraFoto
         visible={camaraToken !== null}
+        multiHoja
+        hojasPrevias={modoCamara === 'agregar' ? Math.max(1, paginasLocales.length) : 0}
         estaVigente={fotoVigente}
         onClose={cerrarCamara}
         onCapturada={recibirFoto}
+        onCapturadas={recibirFotos}
+        onElegirArchivo={usarArchivo}
         onNoDisponible={usarArchivo}
       />
 
@@ -1199,6 +1333,8 @@ const styles = StyleSheet.create({
   docName: { fontSize: scaleFont(14), lineHeight: scaleFont(20), fontFamily: 'JetBrainsMono_700Bold' },
   secondaryBtn: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8 },
   secondaryText: { fontSize: scaleFont(12), fontFamily: 'JetBrainsMono_500Medium' },
+  pageChip: { minHeight: 34, flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 0.5, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
+  pageChipText: { fontSize: scaleFont(11), fontFamily: 'JetBrainsMono_500Medium' },
   attachBtn: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8 },
   attachBtnPhone: { minHeight: 56, flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 4, borderWidth: 1, borderRadius: 12, paddingHorizontal: 8, paddingVertical: 8 },
   attachText: { fontSize: scaleFont(14), fontFamily: 'JetBrainsMono_700Bold', textAlign: 'center' },

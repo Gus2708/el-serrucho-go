@@ -2,6 +2,7 @@ import * as React from 'react';
 import { Linking, StyleSheet } from 'react-native';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 import * as DocumentPicker from 'expo-document-picker';
+import * as FileSystem from 'expo-file-system';
 import FacturaProveedorEditor from './FacturaProveedorEditor';
 import type { FacturaCamaraFotoProps } from './FacturaCamaraFoto';
 import { elSerrucho } from '../theme/brands/el-serrucho';
@@ -1756,5 +1757,84 @@ describe('rediseño: tarjeta del documento y señal de revisión', () => {
     const pill = screen.getByTestId('factura-revision-pill');
     expect(pill).toHaveTextContent('Productos sin guardar');
     expect(within(screen.getByTestId('factura-header')).getByTestId('factura-revision-pill')).toBe(pill);
+  });
+});
+
+describe('varias hojas en una compra', () => {
+  const JPEG = new Uint8Array([
+    0xff, 0xd8,
+    0xff, 0xc0, 0x00, 0x11, 0x08, 0x04, 0x00, 0x03, 0x00, 0x03, 0x01, 0x11, 0x00, 0x02, 0x11, 0x00, 0x03, 0x11, 0x00,
+    0xff, 0xd9,
+  ]);
+
+  it('combina varias fotos capturadas en un PDF multipágina y permite quitar una hoja', async () => {
+    await openEditor();
+    await press(screen.getByTestId('factura-tomar-foto'));
+    expect(fotoProps().multiHoja).toBe(true);
+
+    await act(async () => fotoProps().onCapturadas?.([
+      { bytes: JPEG, nombre: 'hoja-1.jpg' },
+      { bytes: JPEG, nombre: 'hoja-2.jpg' },
+    ]));
+    await settle();
+
+    expect(backend.bucket.upload).toHaveBeenCalledTimes(1);
+    expect((backend.bucket.upload.mock.calls[0][0] as string).endsWith('.pdf')).toBe(true);
+    expect(screen.getByText('PDF de la factura')).toBeTruthy();
+    expect(screen.getByTestId('factura-paginas-lista')).toBeTruthy();
+    expect(screen.getByText('Hoja 1')).toBeTruthy();
+    expect(screen.getByText('Hoja 2')).toBeTruthy();
+
+    await press(screen.getByTestId('factura-pagina-quitar-2'));
+    await settle();
+
+    expect(backend.bucket.upload).toHaveBeenCalledTimes(2);
+    expect((backend.bucket.upload.mock.calls[1][0] as string).endsWith('.jpg')).toBe(true);
+    expect(screen.getByText('Foto de la factura')).toBeTruthy();
+    expect(screen.queryByTestId('factura-paginas-lista')).toBeNull();
+  });
+
+  it('permite agregar una segunda hoja a una foto ya adjunta', async () => {
+    await openEditor();
+    await press(screen.getByTestId('factura-tomar-foto'));
+    await act(async () => fotoProps().onCapturada({ ok: true, bytes: JPEG, nombre: 'hoja-1.jpg' }));
+    await settle();
+
+    expect(screen.getByTestId('factura-agregar-hoja')).toBeTruthy();
+    await press(screen.getByTestId('factura-agregar-hoja'));
+    expect(fotoProps().visible).toBe(true);
+    expect(fotoProps().hojasPrevias).toBe(1);
+
+    await act(async () => fotoProps().onCapturadas?.([{ bytes: JPEG, nombre: 'hoja-2.jpg' }]));
+    await settle();
+
+    expect(screen.getByText('PDF de la factura')).toBeTruthy();
+    expect(screen.getByText('Hoja 1')).toBeTruthy();
+    expect(screen.getByText('Hoja 2')).toBeTruthy();
+  });
+
+  it('combina varias imágenes elegidas desde archivos en un PDF multipágina', async () => {
+    await openEditor();
+    const jpegBase64 = Buffer.from(JPEG).toString('base64');
+    const readSpy = jest.spyOn(FileSystem, 'readAsStringAsync')
+      .mockResolvedValueOnce(jpegBase64)
+      .mockResolvedValueOnce(jpegBase64);
+    (DocumentPicker.getDocumentAsync as jest.Mock).mockResolvedValueOnce({
+      canceled: false,
+      assets: [
+        { name: 'f1.jpg', size: JPEG.length, uri: 'file:///cache/f1.jpg' },
+        { name: 'f2.jpg', size: JPEG.length, uri: 'file:///cache/f2.jpg' },
+      ],
+    });
+
+    await pressText('Subir foto o PDF');
+    await settle();
+    readSpy.mockRestore();
+
+    expect(backend.bucket.upload).toHaveBeenCalledTimes(1);
+    expect((backend.bucket.upload.mock.calls[0][0] as string).endsWith('.pdf')).toBe(true);
+    expect(screen.getByText('PDF de la factura')).toBeTruthy();
+    expect(screen.getByText('Hoja 1')).toBeTruthy();
+    expect(screen.getByText('Hoja 2')).toBeTruthy();
   });
 });

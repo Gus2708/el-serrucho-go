@@ -219,6 +219,28 @@ export function divExactDecimal(a: Decimal, b: Decimal, maxDigits = DEFAULT_DIVI
   return scale >= 0 ? make(neg, trim(quotient), scale) : make(neg, magMul(quotient, magPow10(-scale)), 0);
 }
 
+/**
+ * a / b rounded to `scale` decimals (never returns null except on division by zero).
+ * Extends long division to at least `scale + 1` fractional digits when there is a remainder
+ * so `roundDecimal` produces the exact rounded quotient.
+ */
+export function divRoundDecimal(a: Decimal, b: Decimal, scale: number, mode: RoundingMode = 'half_up'): Decimal | null {
+  if (isZeroDecimal(b)) return null;
+  let [quotient, rem] = magDivMod(a.mag, b.mag);
+  let digits = 0;
+  const targetDigits = Math.max(0, scale + 1 - (a.scale - b.scale));
+  while (rem.length > 0 && digits < targetDigits) {
+    const [digit, next] = magDivMod(magMulSmall(rem, 10), b.mag);
+    quotient = magAdd(magMulSmall(quotient, 10), digit);
+    rem = next;
+    digits += 1;
+  }
+  const rawScale = a.scale - b.scale + digits;
+  const neg = a.neg !== b.neg;
+  const raw = rawScale >= 0 ? make(neg, trim(quotient), rawScale) : make(neg, magMul(quotient, magPow10(-rawScale)), 0);
+  return roundDecimal(raw, scale, mode);
+}
+
 /** Rounds the magnitude to `scale` decimals. Only for explicit, injected policies. */
 export function roundDecimal(d: Decimal, scale: number, mode: RoundingMode): Decimal {
   if (d.scale <= scale) return d;

@@ -600,12 +600,14 @@ export function useFacturaRevision(params: UseFacturaRevisionParams) {
     return { ok: true };
   }, [documentoSha256, patch]);
 
-  const guardar = useCallback(async (motivoTexto: string): Promise<boolean> => {
+  const guardarInterno = useCallback(async (motivoTexto: string): Promise<{ guardada: boolean; fila: RevisionRow | null }> => {
     const actual = estadoRef.current;
     const token = tokenActual();
-    if (!actual.contenido || actual.ocupado || actual.conflicto || canon(actual.contenido) === (actual.revisiones.length ? canon(actual.revisiones[actual.revisiones.length - 1].contenido) : null)) return false;
-    if (!vigente(token)) return false;
     const base = actual.revisiones.length > 0 ? actual.revisiones[actual.revisiones.length - 1] : null;
+    if (!actual.contenido || actual.ocupado || actual.conflicto || canon(actual.contenido) === (base ? canon(base.contenido) : null)) {
+      return { guardada: false, fila: base };
+    }
+    if (!vigente(token)) return { guardada: false, fila: null };
     const motivo = motivoTexto.trim() !== '' ? motivoTexto.trim() : actual.motivoReemplazo;
     const contenido = actual.contenido;
     const firma = canon({ rev: base?.revision ?? 0, fv: facturaVersion, ext: contenido.extraccion_id, contenido, motivo });
@@ -622,7 +624,7 @@ export function useFacturaRevision(params: UseFacturaRevisionParams) {
         contenido,
         motivo,
       });
-      if (!vigente(token)) return false;
+      if (!vigente(token)) return { guardada: false, fila: null };
       pendienteRef.current = null;
       const fila: RevisionRow = {
         revision: resultado.revision,
@@ -643,9 +645,9 @@ export function useFacturaRevision(params: UseFacturaRevisionParams) {
         revisiones: [...anterior.revisiones.filter(row => row.revision !== fila.revision), fila],
         aviso: { tipo: 'ok', texto: resultado.replay ? 'Ya estaba guardada en el servidor.' : 'Revisión guardada en el servidor.' },
       }));
-      return true;
+      return { guardada: true, fila };
     } catch (error) {
-      if (!vigente(token)) return false;
+      if (!vigente(token)) return { guardada: false, fila: null };
       const code = error instanceof RevisionRepositoryError ? error.code : 'desconocido';
       const conflicto = code === 'revision_obsoleta' || code === 'version_obsoleta';
       if (code !== 'red' && code !== 'desconocido') pendienteRef.current = null;
@@ -654,31 +656,61 @@ export function useFacturaRevision(params: UseFacturaRevisionParams) {
         conflicto,
         aviso: { tipo: conflicto ? 'warning' : 'error', texto: REPOSITORY_NOTICES[code] ?? 'No se pudo guardar la revisión. Inténtalo otra vez.' },
       });
-      return false;
+      return { guardada: false, fila: null };
     }
-  }, [documentoSha256, facturaId, facturaVersion, ownerId, patch, vigente]);
+  }, [documentoSha256, facturaId, facturaVersion, ownerId, patch, tokenActual, vigente]);
+
+  const guardar = useCallback(async (motivoTexto: string): Promise<boolean> => {
+    const resultado = await guardarInterno(motivoTexto);
+    return resultado.guardada;
+  }, [guardarInterno]);
+
+  const aprobarFila = useCallback(async (fila: RevisionRow, token: string): Promise<RevisionRow | null> => {
+    if (!vigente(token)) return null;
+    patch({ ocupado: 'aprobando', aviso: null });
+    try {
+      await live.current.repository.aprobarRevision({ facturaId, revision: fila.revision, fingerprint: fila.fingerprint, facturaVersion });
+      if (!vigente(token)) return null;
+      const aprobadoEn = new Date().toISOString();
+      const aprobada: RevisionRow = { ...fila, aprobadoPor: ownerId, aprobadoEn };
+      patch(anterior => ({
+        ocupado: null,
+        revisiones: anterior.revisiones.map(row => (row.revision === fila.revision ? { ...row, aprobadoPor: ownerId, aprobadoEn } : row)),
+        aviso: { tipo: 'ok', texto: 'Revisión humana registrada.' },
+      }));
+      return aprobada;
+    } catch (error) {
+      if (!vigente(token)) return null;
+      const code = error instanceof RevisionRepositoryError ? error.code : 'desconocido';
+      const conflicto = code === 'revision_obsoleta' || code === 'version_obsoleta';
+      patch({ ocupado: null, conflicto, aviso: { tipo: conflicto ? 'warning' : 'error', texto: REPOSITORY_NOTICES[code] ?? 'No se pudo registrar la aprobación.' } });
+      return null;
+    }
+  }, [facturaId, facturaVersion, ownerId, patch, vigente]);
 
   const aprobar = useCallback(async (): Promise<void> => {
     const actual = estadoRef.current;
     const token = tokenActual();
     const fila = actual.revisiones.length > 0 ? actual.revisiones[actual.revisiones.length - 1] : null;
     if (!fila || actual.ocupado || !vigente(token)) return;
-    patch({ ocupado: 'aprobando', aviso: null });
-    try {
-      await live.current.repository.aprobarRevision({ facturaId, revision: fila.revision, fingerprint: fila.fingerprint, facturaVersion });
-      if (!vigente(token)) return;
-      patch(anterior => ({
-        ocupado: null,
-        revisiones: anterior.revisiones.map(row => (row.revision === fila.revision ? { ...row, aprobadoPor: ownerId, aprobadoEn: new Date().toISOString() } : row)),
-        aviso: { tipo: 'ok', texto: 'Revisión humana registrada.' },
-      }));
-    } catch (error) {
-      if (!vigente(token)) return;
-      const code = error instanceof RevisionRepositoryError ? error.code : 'desconocido';
-      const conflicto = code === 'revision_obsoleta' || code === 'version_obsoleta';
-      patch({ ocupado: null, conflicto, aviso: { tipo: conflicto ? 'warning' : 'error', texto: REPOSITORY_NOTICES[code] ?? 'No se pudo registrar la aprobación.' } });
+    await aprobarFila(fila, token);
+  }, [aprobarFila, tokenActual, vigente]);
+
+  const asegurarAprobada = useCallback(async (motivoTexto: string): Promise<RevisionRow | null> => {
+    const actual = estadoRef.current;
+    const token = tokenActual();
+    if (!actual.contenido || actual.ocupado || actual.conflicto || !vigente(token)) return null;
+    let fila = actual.revisiones.length > 0 ? actual.revisiones[actual.revisiones.length - 1] : null;
+    const hayCambios = canon(actual.contenido) !== (fila ? canon(fila.contenido) : null);
+    if (hayCambios) {
+      const guardado = await guardarInterno(motivoTexto);
+      if (!guardado.guardada || !guardado.fila) return null;
+      fila = guardado.fila;
     }
-  }, [facturaId, facturaVersion, ownerId, patch, vigente]);
+    if (!fila || fila.facturaVersion !== facturaVersion || fila.documentoSha256 !== documentoSha256) return null;
+    if (fila.aprobadoEn === null) return await aprobarFila(fila, token);
+    return fila;
+  }, [aprobarFila, documentoSha256, facturaVersion, guardarInterno, tokenActual, vigente]);
 
   const extraer = useCallback(async (): Promise<void> => {
     const token = tokenActual();
@@ -771,6 +803,7 @@ export function useFacturaRevision(params: UseFacturaRevisionParams) {
     aplicarExtraccion,
     guardar,
     aprobar,
+    asegurarAprobada,
     extraer,
     recargar,
   };

@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeContext';
 import { scaleFont } from '../theme/responsive';
 import { MAX_DOCUMENT_BYTES } from '../lib/facturaDocumento';
+import type { PaginaDocumento } from '../lib/facturaPaginasPdf';
 import { readPhotoBytes, type PickResult } from '../lib/facturaDocumentoPicker';
 import { reportFacturaThrown } from '../lib/facturaTelemetry';
 import { PressableScale } from './PressableScale';
@@ -17,6 +18,13 @@ export interface FacturaCamaraFotoProps {
   estaVigente: () => boolean;
   onClose: () => void;
   onCapturada: (resultado: PickResult) => void;
+  /** Enables capturing multiple sheets in one camera session and confirming with `onCapturadas`. */
+  multiHoja?: boolean;
+  /** Number of sheets already attached when appending more pages. */
+  hojasPrevias?: number;
+  onCapturadas?: (paginas: readonly PaginaDocumento[]) => void;
+  /** Optional shortcut inside multi-page capture to pick images from files instead. */
+  onElegirArchivo?: () => void;
   /** Camera cannot be used (web): the caller falls back to the file picker. */
   onNoDisponible?: () => void;
 }
@@ -29,7 +37,7 @@ const FOTO_NOMBRE = 'foto-factura.jpg';
  * or the component is dropped.
  */
 export default function FacturaCamaraFoto(props: FacturaCamaraFotoProps): React.JSX.Element | null {
-  const { visible } = props;
+  const { visible, multiHoja = false, hojasPrevias = 0 } = props;
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const [permission, requestPermission] = useCameraPermissions();
@@ -40,7 +48,8 @@ export default function FacturaCamaraFoto(props: FacturaCamaraFotoProps): React.
   const capturing = useRef(false);
   const cameraRef = useRef<CameraView>(null);
   const [capturando, setCapturando] = useState(false);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [fotos, setFotos] = useState<PaginaDocumento[]>([]);
   const isWeb = Platform.OS === 'web';
 
   function vigente(mine: number): boolean {
@@ -53,7 +62,8 @@ export default function FacturaCamaraFoto(props: FacturaCamaraFotoProps): React.
     open.current = true;
     capturing.current = false;
     setCapturando(false);
-    setError(false);
+    setError(null);
+    setFotos([]);
     if (isWeb && live.current.estaVigente()) (live.current.onNoDisponible ?? live.current.onClose)();
     return () => {
       open.current = false;
@@ -70,28 +80,49 @@ export default function FacturaCamaraFoto(props: FacturaCamaraFotoProps): React.
     if (capturing.current || !vigente(mine)) return;
     capturing.current = true;
     setCapturando(true);
-    setError(false);
+    setError(null);
     try {
       const camera = cameraRef.current;
       if (!camera) throw new Error('camera_unavailable');
-      const picture = await camera.takePictureAsync({ quality: 0.8 });
+      const picture = await camera.takePictureAsync({ quality: multiHoja ? 0.7 : 0.8 });
       if (!vigente(mine)) return;
       const bytes = await readPhotoBytes(picture.uri);
       if (!vigente(mine)) return;
-      live.current.onCapturada(
-        bytes.length > MAX_DOCUMENT_BYTES
-          ? { ok: false, error: 'El archivo supera el límite de 10 MB' }
-          : { ok: true, bytes, nombre: FOTO_NOMBRE },
-      );
+      if (!multiHoja) {
+        live.current.onCapturada(
+          bytes.length > MAX_DOCUMENT_BYTES
+            ? { ok: false, error: 'El archivo supera el límite de 10 MB' }
+            : { ok: true, bytes, nombre: FOTO_NOMBRE },
+        );
+        return;
+      }
+      setFotos(actual => {
+        const total = actual.reduce((sum, item) => sum + item.bytes.length, 0);
+        if (total + bytes.length > MAX_DOCUMENT_BYTES) {
+          setError('Las hojas juntas superan el límite de 10 MB.');
+          return actual;
+        }
+        return [...actual, { bytes, nombre: `hoja-${hojasPrevias + actual.length + 1}.jpg` }];
+      });
     } catch (failure) {
       reportFacturaThrown('pick_document', failure);
-      if (vigente(mine)) setError(true);
+      if (vigente(mine)) setError('No se pudo tomar la foto. Inténtalo de nuevo.');
     } finally {
       if (mine === generation.current) {
         capturing.current = false;
         setCapturando(false);
       }
     }
+  }
+
+  function confirmarFotos(): void {
+    const mine = generation.current;
+    if (!vigente(mine) || fotos.length === 0) return;
+    if (live.current.onCapturadas) {
+      live.current.onCapturadas(fotos);
+      return;
+    }
+    live.current.onCapturada({ ok: true, bytes: fotos[0].bytes, nombre: FOTO_NOMBRE });
   }
 
   if (!visible || isWeb) return null;
@@ -153,27 +184,78 @@ export default function FacturaCamaraFoto(props: FacturaCamaraFotoProps): React.
         <View style={[styles.container, { backgroundColor: colors.bg }]}>
           <CameraView ref={cameraRef} style={styles.camera} facing="back" />
           <View style={[styles.bar, { backgroundColor: colors.bg, paddingBottom: insets.bottom + 16 }]}>
-            <Text style={[styles.hint, { color: colors.text }]}>Encuadra la factura completa y pulsa Tomar foto.</Text>
+            <Text style={[styles.hint, { color: colors.text }]}>
+              {!multiHoja
+                ? 'Encuadra la factura completa y pulsa Tomar foto.'
+                : fotos.length === 0
+                  ? `Encuadra la hoja ${hojasPrevias + 1} y pulsa Tomar foto.`
+                  : `${fotos.length} ${fotos.length === 1 ? 'hoja capturada' : 'hojas capturadas'}. Toma otra hoja o pulsa Listo.`}
+            </Text>
             {error ? (
               <Text selectable accessibilityLiveRegion="polite" style={[styles.error, { color: colors.danger }]}>
-                No se pudo tomar la foto. Inténtalo de nuevo.
+                {error}
               </Text>
             ) : null}
             <View style={styles.actions}>
+              {multiHoja && fotos.length > 0 ? (
+                <PressableScale
+                  testID="camara-usar-fotos"
+                  accessibilityRole="button"
+                  style={[styles.primary, { backgroundColor: colors.primary }]}
+                  onPress={confirmarFotos}
+                >
+                  <Feather name="check" size={18} color={colors.onPrimary} />
+                  <Text style={[styles.primaryText, { color: colors.onPrimary }]}>
+                    {hojasPrevias > 0
+                      ? `Agregar (${fotos.length} ${fotos.length === 1 ? 'hoja' : 'hojas'})`
+                      : `Usar (${fotos.length} ${fotos.length === 1 ? 'hoja' : 'hojas'})`}
+                  </Text>
+                </PressableScale>
+              ) : null}
               <PressableScale
                 accessibilityRole="button"
                 accessibilityLabel="Tomar foto"
                 accessibilityState={{ busy: capturando, disabled: capturando }}
                 disabled={capturando}
                 dimmed={capturando}
-                style={[styles.primary, { backgroundColor: colors.primary }]}
+                style={[
+                  multiHoja && fotos.length > 0 ? styles.secondary : styles.primary,
+                  multiHoja && fotos.length > 0
+                    ? { borderColor: colors.primary, backgroundColor: colors.primaryFaded }
+                    : { backgroundColor: colors.primary },
+                ]}
                 onPress={() => { void capturar(); }}
               >
-                <Feather name="camera" size={18} color={colors.onPrimary} />
-                <Text style={[styles.primaryText, { color: colors.onPrimary }]}>
-                  {capturando ? 'Procesando…' : 'Tomar foto'}
+                <Feather name="camera" size={18} color={multiHoja && fotos.length > 0 ? colors.primary : colors.onPrimary} />
+                <Text style={[multiHoja && fotos.length > 0 ? styles.secondaryText : styles.primaryText, { color: multiHoja && fotos.length > 0 ? colors.primary : colors.onPrimary }]}>
+                  {capturando ? 'Procesando…' : multiHoja && fotos.length > 0 ? 'Tomar otra hoja' : 'Tomar foto'}
                 </Text>
               </PressableScale>
+              {multiHoja && fotos.length > 0 ? (
+                <PressableScale
+                  testID="camara-quitar-ultima"
+                  accessibilityRole="button"
+                  style={[styles.secondary, { borderColor: colors.border, backgroundColor: colors.surfaceAlt }]}
+                  onPress={() => {
+                    setError(null);
+                    setFotos(actual => actual.slice(0, -1));
+                  }}
+                >
+                  <Feather name="rotate-ccw" size={16} color={colors.text} />
+                  <Text style={[styles.secondaryText, { color: colors.text }]}>Quitar última</Text>
+                </PressableScale>
+              ) : null}
+              {multiHoja && props.onElegirArchivo ? (
+                <PressableScale
+                  testID="camara-desde-archivos"
+                  accessibilityRole="button"
+                  style={[styles.secondary, { borderColor: colors.border, backgroundColor: colors.surfaceAlt }]}
+                  onPress={props.onElegirArchivo}
+                >
+                  <Feather name="upload" size={16} color={colors.text} />
+                  <Text style={[styles.secondaryText, { color: colors.text }]}>Desde archivos</Text>
+                </PressableScale>
+              ) : null}
               <PressableScale
                 accessibilityRole="button"
                 accessibilityLabel="Cerrar cámara"

@@ -8,6 +8,8 @@ import { Boton, Entrada, Texto } from './FacturaRevisionCabecera';
 export interface CapturaCodigoNuevoProps {
   id: string;
   codigo: string | undefined;
+  /** Printed supplier/invoice code on the line, offered as a 1-tap shortcut when valid as a new barcode. */
+  codigoFactura?: string | null;
   /** Catalog lookup of `codigo`, owned by the review (it also drives the line's readiness); undefined = not answered yet. */
   verificacion: VerificacionCodigo | undefined;
   estaVigente: () => boolean;
@@ -19,13 +21,23 @@ function verificationText(result: VerificacionCodigo): string {
     case 'colision': return `${(result.skus ?? []).join(', ')}: código encontrado en el catálogo; no se asignó ni se creó ningún producto.`;
     case 'cargando': return 'Verificando el código en el catálogo…';
     case 'incompleta': return 'Verificación incompleta: no se puede afirmar que el código sea único.';
-    case 'sin_coincidencias': return 'Sin coincidencias en esta lectura. No asigna el código ni crea productos.';
+    case 'sin_coincidencias': return 'Código disponible (sin coincidencias en el inventario).';
+  }
+}
+
+function verificationTone(result: VerificacionCodigo): 'success' | 'danger' | 'warning' | 'muted' {
+  switch (result.tipo) {
+    case 'sin_coincidencias': return 'success';
+    case 'colision': return 'danger';
+    case 'incompleta': return 'warning';
+    case 'cargando': return 'muted';
   }
 }
 
 /** Captures a draft value only. A camera result never creates a product or assigns a catalog barcode. */
 export default function FacturaCodigoBarrasNuevo(props: CapturaCodigoNuevoProps): React.JSX.Element {
-  const { id, codigo, verificacion } = props;
+  const { id, codigo, codigoFactura, verificacion } = props;
+  const codigoFacturaValido = typeof codigoFactura === 'string' && /^[A-Za-z0-9._/-]{1,80}$/.test(codigoFactura.trim()) ? codigoFactura.trim() : null;
   const live = useRef(props);
   live.current = props;
   const mounted = useRef(true);
@@ -78,12 +90,15 @@ export default function FacturaCodigoBarrasNuevo(props: CapturaCodigoNuevoProps)
       <Texto small tone="muted">Para preparar el borrador de compra, el código nuevo admite hasta 80 caracteres (letras, números, . _ / -), sin recortar.</Texto>
       <Texto testID={`${id}-barras-escaneado`}>{codigo ?? 'Sin código capturado'}</Texto>
       <Boton testID={`${id}-barras-escanear`} label="Escanear código de barras" onPress={abrir} />
+      {codigo === undefined && codigoFacturaValido ? (
+        <Boton testID={`${id}-barras-usar-factura`} label={`Usar código de factura (${codigoFacturaValido})`} onPress={() => guardar(codigoFacturaValido)} />
+      ) : null}
       <Entrada testID={`${id}-barras-manual`} label="Código de barras manual" value={manual} onChangeText={setManual} />
       <Boton testID={`${id}-barras-guardar`} label="Guardar código capturado" disabled={manual.length === 0} onPress={() => guardar(manual)} />
       <Boton testID={`${id}-barras-limpiar`} label="Quitar código capturado" disabled={codigo === undefined} onPress={() => guardar(null)} />
       {error ? <Texto testID={`${id}-barras-error`} tone="danger">Código no válido. Conserva los ceros iniciales y evita espacios al principio o al final.</Texto> : null}
       {codigo ? (
-        <Texto testID={estadoVerificacion.tipo === 'colision' ? `${id}-barras-colision` : `${id}-barras-verificacion`} small tone="warning">
+        <Texto testID={estadoVerificacion.tipo === 'colision' ? `${id}-barras-colision` : `${id}-barras-verificacion`} small tone={verificationTone(estadoVerificacion)}>
           {verificationText(estadoVerificacion)}
         </Texto>
       ) : null}

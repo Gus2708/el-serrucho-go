@@ -111,7 +111,7 @@ function rutaDe(id: string): Ruta {
     if (tipo === 'linea') {
       if (CAMPOS_LINEA_CORREGIBLES.test(resto)) despliegues.push(`${base}-corregir`);
       else if (resto.startsWith('tasaIva-')) despliegues.push(`${base}-mas`, `revision-iva-${n}-otro`);
-      else if (resto.startsWith('factor-')) despliegues.push(`revision-factor-${n}-otro`);
+      else if (resto.startsWith('factor-')) despliegues.push(`revision-factor-${n}-cambiar`, `revision-factor-${n}-otro`);
       else if (resto.startsWith('manual-')) despliegues.push(`${base}-cambiar-producto`, `${base}-manual-abrir`);
       else if (resto.startsWith('nuevo-')) despliegues.push(`${base}-cambiar-producto`, `${base}-nuevo-abrir`);
       else if (/^(candidato|tarjeta)-/.test(resto)) despliegues.push(`${base}-cambiar-producto`, `${base}-ver-otras`);

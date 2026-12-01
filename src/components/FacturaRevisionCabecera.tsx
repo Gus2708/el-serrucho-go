@@ -291,7 +291,7 @@ export function CampoCorregible(props: {
   const [valor, setValor] = useState('');
   const [motivo, setMotivo] = useState('');
   const [calendarioAbierto, setCalendarioAbierto] = useState(false);
-  const listo = valor.trim() !== '' && motivo.trim() !== '';
+  const listo = valor.trim() !== '';
   if (oculto) {
     return (
       <View style={[styles.campo, { borderColor: colors.border }]}>
@@ -311,17 +311,17 @@ export function CampoCorregible(props: {
           <Boton testID={`${base}-revertir`} label="Revertir corrección" onPress={onRevertir} danger />
         </>
       ) : null}
-      <Entrada testID={`${base}-valor`} label={`${label}: nuevo valor`} value={valor} onChangeText={setValor} keyboardType={keyboardType} />
+      <Entrada testID={`${base}-valor`} label={`${label}: nuevo valor`} value={valor} onChangeText={texto => setValor(keyboardType === 'decimal-pad' ? texto.replace(/,/g, '.') : texto)} keyboardType={keyboardType} />
       {isDate ? (
         <Boton testID={`${base}-calendario`} label="Elegir en calendario" onPress={() => setCalendarioAbierto(true)} />
       ) : null}
-      <Entrada testID={`${base}-motivo`} label="Motivo de la corrección" value={motivo} onChangeText={setMotivo} />
+      <Entrada testID={`${base}-motivo`} label="Motivo de la corrección (opcional)" value={motivo} onChangeText={setMotivo} />
       <Boton
         testID={`${base}-aplicar`}
         label="Aplicar corrección"
         disabled={!listo}
         onPress={() => {
-          onAplicar(valor.trim(), motivo.trim());
+          onAplicar(valor.trim(), motivo.trim() || 'Corrección manual');
           setValor('');
           setMotivo('');
         }}
@@ -752,7 +752,23 @@ function IvaFactura({ lineas, habilitado, contextoActual, onEditarVarios }: Ajus
   const conOtroIva = todas - faltantes;
 
   function elegir(opcion: '0' | '16' | 'otro'): void {
-    setEleccion({ tasa: opcion, contexto: contextoActual() });
+    const contexto = contextoActual();
+    if (opcion !== 'otro') {
+      const faltantesOpcion = edicionesIvaFactura(lineas, opcion, 'faltan').length;
+      const todasOpcion = edicionesIvaFactura(lineas, opcion, 'todas').length;
+      const conOtro = todasOpcion - faltantesOpcion;
+      if (conOtro === 0) {
+        if (!habilitado) return;
+        const alcance = faltantesOpcion > 0 ? 'faltan' : 'todas';
+        if (onEditarVarios(edicionesIvaFactura(lineas, opcion, alcance), contexto).ok) {
+          setEleccion(null);
+          setOtra('');
+          setCambiar(false);
+        }
+        return;
+      }
+    }
+    setEleccion({ tasa: opcion, contexto });
   }
 
   function aplicar(alcance: 'faltan' | 'todas'): void {
@@ -780,7 +796,7 @@ function IvaFactura({ lineas, habilitado, contextoActual, onEditarVarios }: Ajus
           { valor: 'otro', testID: 'revision-iva-factura-otro', label: 'Otro…' },
         ]}
       />
-      {eleccion?.tasa === 'otro' ? <Entrada testID="revision-iva-factura-valor" label="IVA % de la factura" value={otra} keyboardType="decimal-pad" onChangeText={setOtra} /> : null}
+      {eleccion?.tasa === 'otro' ? <Entrada testID="revision-iva-factura-valor" label="IVA % de la factura" value={otra} keyboardType="decimal-pad" onChangeText={texto => setOtra(texto.replace(/,/g, '.'))} /> : null}
       {eleccion !== null && faltantes > 0 ? (
         <Boton testID="revision-iva-factura-aplicar" label={etiquetaAplicar} disabled={!habilitado || tasa === ''} onPress={() => aplicar('faltan')} />
       ) : null}
@@ -918,8 +934,8 @@ function UnidadesFactura({ lineas, habilitado, contextoActual, onEditarVarios }:
   if (pendientes.length === 0) return null;
 
   function aplicar(): void {
-    if (eleccion === null || !habilitado) return;
-    if (onEditarVarios(pendientes.map(edicionFactorUno), eleccion.contexto).ok) setEleccion(null);
+    if (!habilitado) return;
+    onEditarVarios(pendientes.map(edicionFactorUno), contextoActual());
   }
 
   return (
@@ -927,10 +943,7 @@ function UnidadesFactura({ lineas, habilitado, contextoActual, onEditarVarios }:
       <FilaPregunta pendiente>Usar 1 unidad en los que faltan</FilaPregunta>
       <Texto small tone="warning">{`Faltan las unidades de ${productos(pendientes.length)}. No cambia los productos que ya tienen unidades.`}</Texto>
       <View style={styles.fila}>
-        <Boton testID="revision-lote-factor-uno" label="1 unidad" selected={eleccion !== null} disabled={!habilitado} onPress={() => setEleccion({ contexto: contextoActual() })} />
-        {eleccion ? (
-          <Boton testID="revision-lote-factor-aplicar" label={`Usar 1 unidad en ${productos(pendientes.length)} pendientes`} disabled={!habilitado} onPress={aplicar} />
-        ) : null}
+        <Boton testID="revision-lote-factor-uno" label={`Usar 1 unidad en ${productos(pendientes.length)} pendientes`} disabled={!habilitado} onPress={aplicar} />
       </View>
     </FilaAjuste>
   );

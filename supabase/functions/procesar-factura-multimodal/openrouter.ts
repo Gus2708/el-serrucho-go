@@ -19,7 +19,8 @@ Critical extraction rules:
 7. For example, if only "Total: 25.00" is printed, output subtotal=null and total="25.00". If subtotal and total are separately printed as the same amount, preserve both exact strings.
 8. All index fields (lineas[].numeroLinea, lineas[].pagina, cabecera.descuentos[].orden, lineas[].descuentos[].orden, metadatos.totalPaginas) MUST be 1-based integers (>= 1) or null where nullable.
 9. In metadatos: for a single image or 1-page document, set totalPaginas=1, paginasProcesadas=[1], and documentoCompleto=true. Only set documentoCompleto=true when totalPaginas >= 1 and paginasProcesadas contains every page from 1 to totalPaginas; otherwise set documentoCompleto=false or null.
-10. Do not invent unauthorized fields or grant inventory, catalog, or approval authority.`.trim();
+10. Do not invent unauthorized fields or grant inventory, catalog, or approval authority.
+11. For multi-page documents (PDF with multiple pages): process EVERY page in order from page 1 to the last page, keep lineas[].numeroLinea strictly continuous across pages (1, 2, 3, ...), record each item's 1-based page number in lineas[].pagina, ignore repeated page headers/footers or carry-over subtotals ("Van"/"Vienen"), and take cabecera totals from the final summary.`.trim();
 
 export type ProtocolErrorCode =
   | 'invalid_api_key'
@@ -260,7 +261,7 @@ export function buildOpenRouterExtractionRequest(
         schema: EXTRACTION_JSON_SCHEMA,
       },
     },
-    max_tokens: 4096,
+    max_tokens: mime === 'application/pdf' ? 16384 : 4096,
     temperature: 0.0,
     provider: {
       require_parameters: true,

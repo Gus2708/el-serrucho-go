@@ -137,12 +137,12 @@ describe('crearRevisionDesdeExtraccion', () => {
     if (!resultado.ok) return;
     const { contenido } = resultado;
     expect(contenido).toMatchObject({ review_schema: 1, calculo_version: 'calc-v1', matching_version: 'matching-v1', extraccion_id: EXTRACCION_ID });
-    expect(contenido.cabecera).toEqual({ correcciones: {}, tasaConfirmada: null, precioIncluyeIva: null, recepcionCompleta: null, documentoCompletoConfirmado: null });
+    expect(contenido.cabecera).toEqual({ correcciones: {}, tasaConfirmada: null, precioIncluyeIva: null, recepcionCompleta: true, documentoCompletoConfirmado: true });
     expect(contenido.lineas.map(l => l.origen)).toEqual([{ numeroLinea: 1 }, { numeroLinea: 2 }]);
     expect(new Set(contenido.lineas.map(l => l.lineaId)).size).toBe(2);
     for (const l of contenido.lineas) {
       expect(l.asociacion).toEqual({ tipo: 'pendiente', codigoInterno: null, evidencia: null, motivo: null });
-      expect(l.factorConversion).toBeNull();
+      expect(l.factorConversion).toBe('1');
       expect(l.codigoBarras).toEqual({ usarCodigoFactura: false });
       expect(l.correcciones).toEqual({});
     }
@@ -410,14 +410,11 @@ describe('calcularRevision: a clean invoice', () => {
     expect(calculo.diferencias.map(d => d.campo)).toEqual(['total', 'subtotal', 'total', 'impuestos[0].base', 'impuestos[0].monto']);
   });
 
-  it('blocks without explicit confirmations, never defaulting them', () => {
+  it('blocks when VAT inclusion and product association are still pending', () => {
     const calculo = calcularRevision({ extraccion: ext, contenido: crear(ext) });
     expect(codigos(calculo.bloqueos)).toEqual(expect.arrayContaining([
-      'documento_completitud_no_confirmada',
-      'recepcion_no_confirmada',
       'iva_inclusion_desconocida',
       'asociacion_pendiente',
-      'conversion_no_confirmada',
     ]));
     expect(calculo.sinBloqueos).toBe(false);
   });
@@ -443,14 +440,15 @@ describe('calcularRevision: exact 0.1 + 0.2 and printed differences', () => {
     expect(calculo.totales).toEqual({ base: '0.30', iva: '0.00', total: '0.30' });
   });
 
-  it('shows exact line and header differences and blocks a mismatch', () => {
+  it('shows exact line and header differences without blocking', () => {
     const ext = extraccion([linea(1, { total: '8.10' })], { subtotal: '8.10', total: null });
     const calculo = calcularRevision({ extraccion: ext, contenido: confirmada(ext) });
     expect(calculo.diferencias).toEqual([
       { ambito: 'linea', lineaId: expect.any(String), campo: 'total', impreso: '8.10', calculado: '8.00', diferencia: '0.10' },
       { ambito: 'cabecera', lineaId: null, campo: 'subtotal', impreso: '8.10', calculado: '8.00', diferencia: '0.10' },
     ]);
-    expect(codigos(calculo.bloqueos)).toEqual(['diferencia_documental', 'diferencia_documental']);
+    expect(calculo.bloqueos).toEqual([]);
+    expect(calculo.sinBloqueos).toBe(true);
   });
 
   it('keeps unknown printed totals unknown instead of inventing a difference', () => {
@@ -460,12 +458,12 @@ describe('calcularRevision: exact 0.1 + 0.2 and printed differences', () => {
     expect(calculo.bloqueos).toEqual([]);
   });
 
-  it('compares printed taxes per rate and blocks a wrong base', () => {
+  it('compares printed taxes per rate without blocking a wrong base', () => {
     const ext = extraccion([linea(1)], { impuestos: [{ tasa: '16', base: '9.00', monto: '1.28', exento: false }] });
     const calculo = calcularRevision({ extraccion: ext, contenido: confirmada(ext) });
     expect(calculo.diferencias.find(d => d.campo === 'impuestos[0].base')).toMatchObject({ impreso: '9.00', calculado: '8.00', diferencia: '1.00' });
     expect(calculo.diferencias.find(d => d.campo === 'impuestos[0].monto')?.diferencia).toBe('0.00');
-    expect(codigos(calculo.bloqueos)).toEqual(['diferencia_documental']);
+    expect(calculo.bloqueos).toEqual([]);
   });
 
   it('accepts a difference only inside an injected test tolerance, which still is never an approval', () => {
@@ -721,13 +719,13 @@ describe('calcularRevision: VAT per line', () => {
     expect(calcularRevision({ extraccion: ext, contenido: primera.contenido }).totales).toEqual({ base: '8.00', iva: '0.00', total: '8.00' });
   });
 
-  it.each(['0', '16'])('does not apply detected VAT %s without a manual decision', tasaIva => {
+  it.each(['0', '16'])('applies detected VAT %s automatically without requiring manual re-confirmation', tasaIva => {
     const ext = extraccion([linea(1, { cantidad: '1', precioUnitario: '100', tasaIva })]);
     const contenido = confirmada(ext, { ivaManual: false });
     const calculo = calcularRevision({ extraccion: ext, contenido });
-    expect(codigos(calculo.bloqueos)).toContain('iva_tasa_desconocida');
-    expect(calculo.lineas[0]).toMatchObject({ tasaIva: null, iva: null, base: null });
-    expect(calculo.totales).toBeNull();
+    expect(calculo.bloqueos).toEqual([]);
+    expect(calculo.lineas[0]).toMatchObject({ tasaIva });
+    expect(calculo.totales).not.toBeNull();
     expect(ext.lineas[0].tasaIva).toBe(tasaIva);
   });
 
@@ -735,7 +733,7 @@ describe('calcularRevision: VAT per line', () => {
     ['0', '0.00', '100.00'],
     ['8', '8.00', '108.00'],
     ['16', '16.00', '116.00'],
-  ])('uses manual VAT %s after persistence and blocks again when reverted', (valor, iva, total) => {
+  ])('uses manual VAT %s after persistence and falls back to extracted VAT when reverted', (valor, iva, total) => {
     const ext = extraccion([linea(1, { cantidad: '1', precioUnitario: '100', tasaIva: '16' })]);
     const inicial = confirmada(ext, { ivaManual: false });
     const lineaId = inicial.lineas[0].lineaId;
@@ -747,7 +745,8 @@ describe('calcularRevision: VAT per line', () => {
     expect(calculo.totales).toEqual({ base: '100.00', iva, total });
     expect(resolverFactura(ext, persistida).lineas[0].campos.tasaIva).toMatchObject({ original: '16', valor, corregido: true });
     const revertida = aplicar(persistida, ext, { tipo: 'revertir_linea', lineaId, campo: 'tasaIva' });
-    expect(codigos(calcularRevision({ extraccion: ext, contenido: revertida }).bloqueos)).toContain('iva_tasa_desconocida');
+    expect(calcularRevision({ extraccion: ext, contenido: revertida }).bloqueos).toEqual([]);
+    expect(resolverFactura(ext, revertida).lineas[0].campos.tasaIva).toMatchObject({ original: '16', valor: '16', corregido: false });
     expect(ext.lineas[0].tasaIva).toBe('16');
   });
 
@@ -786,12 +785,13 @@ describe('calcularRevision: VAT per line', () => {
     expect(calculo.totales).toEqual({ base: '100.00', iva: '16.00', total: '116.00' });
   });
 
-  it('blocks an inexact included-VAT division without an approved rounding policy', () => {
-    const ext = extraccion([linea(1, { cantidad: '1', precioUnitario: '10' })]);
+  it('rounds inexact included-VAT division commercially with base + iva === final', () => {
+    const ext = extraccion([linea(1, { cantidad: '1', precioUnitario: '10' }), linea(2, { cantidad: '100', precioUnitario: '0.574' })]);
     const calculo = calcularRevision({ extraccion: ext, contenido: confirmada(ext, { incluyeIva: true }) });
-    expect(codigos(calculo.bloqueos)).toEqual(['iva_incluido_division_inexacta']);
-    expect(calculo.lineas[0].base).toBeNull();
-    expect(calculo.totales).toBeNull();
+    expect(calculo.bloqueos).toEqual([]);
+    expect(calculo.lineas[0]).toMatchObject({ importeFinal: '10.00', base: '8.62', iva: '1.38', totalConIva: '10.00' });
+    expect(calculo.lineas[1]).toMatchObject({ importeFinal: '57.40', base: '49.48', iva: '7.92', totalConIva: '57.40', costoNetoUnitarioStock: '0.4948' });
+    expect(calculo.totales).toEqual({ base: '58.10', iva: '9.30', total: '67.40' });
   });
 
   it('treats a zero rate as exempt even when prices include VAT', () => {
@@ -810,14 +810,14 @@ describe('calcularRevision: units, stock quantity and cost', () => {
     expect(calculo.totales?.base).toBe('48.00');
   });
 
-  it('blocks an unconfirmed factor and an inexact cost per stock unit instead of rounding', () => {
+  it('blocks an explicitly null factor and rounds non-terminating unit cost to 4 decimals', () => {
     const ext = extraccion([linea(1, { cantidad: '1', precioUnitario: '10', tasaIva: '0' })]);
     const sinFactor = calcularRevision({ extraccion: ext, contenido: aplicar(confirmada(ext), ext, { tipo: 'factor_conversion', lineaId: confirmada(ext).lineas[0].lineaId, valor: null }) });
     expect(codigos(sinFactor.bloqueos)).toEqual(['conversion_no_confirmada']);
     expect(sinFactor.lineas[0].cantidadStock).toBeNull();
     const inexacto = calcularRevision({ extraccion: ext, contenido: confirmada(ext, { factor: '3' }) });
-    expect(codigos(inexacto.bloqueos)).toEqual(['costo_unitario_division_inexacta']);
-    expect(inexacto.lineas[0]).toMatchObject({ cantidadStock: '3', base: '10.00', costoNetoUnitarioStock: null });
+    expect(inexacto.bloqueos).toEqual([]);
+    expect(inexacto.lineas[0]).toMatchObject({ cantidadStock: '3', base: '10.00', costoNetoUnitarioStock: '3.3333' });
   });
 
   it('adds no negative-stock compensation and leaves the supplier total independent of the factor', () => {

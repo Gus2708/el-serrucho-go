@@ -218,7 +218,7 @@ describe('OpenRouter Protocol & Schema Slice', () => {
       const body = built.body;
       expect(body.model).toBe(PROVISIONAL_EXTRACTION_MODEL);
       expect(body.model).toBe('google/gemini-3.1-flash-lite');
-      expect(body.max_tokens).toBe(4096);
+      expect(body.max_tokens).toBe(16384);
       expect(body.temperature).toBe(0.0);
 
       expect(body.provider).toEqual({
@@ -253,6 +253,7 @@ describe('OpenRouter Protocol & Schema Slice', () => {
       expect(built.ok).toBe(true);
       if (!built.ok) return;
 
+      expect(built.body.max_tokens).toBe(4096);
       const parts = built.body.messages[0].content as any;
       expect(parts[1].type).toBe('image_url');
       expect(parts[1].image_url.url).toMatch(/^data:image\/png;base64,/);

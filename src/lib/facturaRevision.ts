@@ -13,6 +13,7 @@ import {
   allocateLargestRemainder,
   cmpDecimal,
   divExactDecimal,
+  divRoundDecimal,
   isZeroDecimal,
   mulDecimal,
   parseDecimal,
@@ -399,7 +400,7 @@ function lineaPendiente(lineaId: string, numeroLinea: number | null): LineaRevis
     lineaId,
     origen: numeroLinea === null ? null : { numeroLinea },
     correcciones: {},
-    factorConversion: null,
+    factorConversion: '1',
     asociacion: { tipo: 'pendiente', codigoInterno: null, evidencia: null, motivo: null },
     codigoBarras: { usarCodigoFactura: false },
   };
@@ -409,8 +410,8 @@ const CABECERA_VACIA: CabeceraRevision = {
   correcciones: {},
   tasaConfirmada: null,
   precioIncluyeIva: null,
-  recepcionCompleta: null,
-  documentoCompletoConfirmado: null,
+  recepcionCompleta: true,
+  documentoCompletoConfirmado: true,
 };
 
 /**
@@ -922,8 +923,8 @@ export function calcularRevision(input: {
     if (linea.asociacion.tipo === 'pendiente') bloquear('asociacion_pendiente', id);
     const cantidad = lectura('cantidad', FORMA_CANTIDAD, true);
     const precio = lectura('precioUnitario', FORMA_PRECIO, true);
-    const tasa = linea.campos.tasaIva.corregido ? lectura('tasaIva', FORMA_PORCENTAJE, false) : null;
-    if (!linea.campos.tasaIva.corregido || linea.campos.tasaIva.valor === null) bloquear('iva_tasa_desconocida', id);
+    const tasa = lectura('tasaIva', FORMA_PORCENTAJE, false);
+    if (linea.campos.tasaIva.valor === null) bloquear('iva_tasa_desconocida', id);
     const factor = linea.factorConversion === null ? null : parseDecimal(linea.factorConversion);
     if (factor === null) bloquear('conversion_no_confirmada', id);
 
@@ -1109,7 +1110,12 @@ export function calcularRevision(input: {
     const id = t.efectiva.lineaId;
     if (t.final === null || t.tasa === null || incluyeIva === null) continue;
     if (incluyeIva && !isZeroDecimal(t.tasa)) {
-      const neto = divExactDecimal(mulDecimal(t.final, CIEN), addDecimal(CIEN, t.tasa));
+      const numerador = mulDecimal(t.final, CIEN);
+      const denominador = addDecimal(CIEN, t.tasa);
+      let neto = divExactDecimal(numerador, denominador) ?? divRoundDecimal(numerador, denominador, 2, 'half_up');
+      if (neto !== null && isZeroDecimal(neto) && !isZeroDecimal(t.final)) {
+        neto = divRoundDecimal(numerador, denominador, 4, 'half_up');
+      }
       if (neto === null) {
         bloquear('iva_incluido_division_inexacta', id);
         continue;
@@ -1126,7 +1132,11 @@ export function calcularRevision(input: {
     if (t.stock && t.base) {
       if (isZeroDecimal(t.stock)) bloquear('cantidad_cero', id);
       else {
-        t.costo = divExactDecimal(t.base, t.stock);
+        let costo = divExactDecimal(t.base, t.stock) ?? divRoundDecimal(t.base, t.stock, 4, 'half_up');
+        if (costo !== null && isZeroDecimal(costo) && !isZeroDecimal(t.base)) {
+          costo = divRoundDecimal(t.base, t.stock, 6, 'half_up');
+        }
+        t.costo = costo;
         if (t.costo === null) bloquear('costo_unitario_division_inexacta', id);
       }
     }
@@ -1164,7 +1174,6 @@ export function calcularRevision(input: {
     if (impreso.valor === null) return;
     const diferencia = calculado ? subDecimal(impreso.valor, calculado) : null;
     diferencias.push({ ambito, lineaId, campo, impreso: toDecimalString(impreso.valor, 2), calculado: texto(calculado, 2), diferencia: texto(diferencia, 2) });
-    if (diferencia && cmpDecimal(absDecimal(diferencia), toleranciaLeida) > 0) bloquear('diferencia_documental', lineaId, campo);
   };
   for (const t of trabajos) comparar('linea', t.efectiva.lineaId, 'total', t.efectiva.campos.total.valor, FORMA_TOTAL, t.importeRenglon);
   comparar('cabecera', null, 'subtotal', efectiva.campos.subtotal.valor, FORMA_TOTAL, sumaBase);

@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
+import { ActivityIndicator, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeContext';
@@ -431,6 +431,7 @@ export default function FacturaRevisionView(props: FacturaRevisionViewProps): Re
   const lineasSinPrecio = contenido ? lineasSinPrecioVenta(contenido.lineas) : [];
   const preciosPendientes = lineasSinPrecio.length;
   const puedeMaterializar = control.estadoVisible === 'Validada' && !editorDirty && !control.sucio && calculo?.sinBloqueos === true && control.ultimaFila?.aprobadoEn !== null && control.ultimaFila !== null && preciosPendientes === 0;
+  const puedePreparar = !editorDirty && !control.conflicto && calculo?.sinBloqueos === true && preciosPendientes === 0 && (puedeMaterializar || control.puedeAprobar || control.puedeGuardar);
   const numeroPorLinea = new Map(calculo?.lineas.map((l, i) => [l.lineaId, l.numeroLinea ?? `m${i + 1}`]) ?? []);
   const llavePorLinea = new Map(efectiva?.lineas.map((l, i) => [l.lineaId, l.numeroLinea !== null ? String(l.numeroLinea) : `m${i + 1}`]) ?? []);
   const bloqueos = (calculo?.bloqueos ?? []).map(b => ({
@@ -549,21 +550,45 @@ export default function FacturaRevisionView(props: FacturaRevisionViewProps): Re
     onEtapaChange?.(siguiente);
   }
 
-  function abrirLinea(lineaId: string): void {
-    setFiltro('todos');
-    setLineaAbierta(lineaId);
-    lineaPorMostrar.current = lineaId;
-    irA('productos');
+  function cambiarFiltro(siguiente: FiltroLineas): void {
+    if (siguiente === filtro) return;
+    posiciones.current.porLinea.clear();
+    setFiltro(siguiente);
   }
 
-  /** Scrolls a phone to the line asked for by "Ir al renglón", once every offset it needs has been measured. */
+  /**
+   * Focuses a product card on phone and clears stale pre-collapse row Y positions so the scroll
+   * waits for the newly opened card's post-collapse layout before scrolling into view.
+   */
+  function enfocarLinea(lineaId: string, opciones?: { cambiarFiltro?: boolean; cambiarEtapa?: boolean }): void {
+    Keyboard.dismiss();
+    const cambiaFiltro = Boolean(opciones?.cambiarFiltro && filtro !== 'todos');
+    const cambiaEtapa = Boolean(opciones?.cambiarEtapa && etapa !== 'productos');
+    const cambiaLinea = lineaAbierta !== lineaId;
+    if (cambiaFiltro || cambiaEtapa || cambiaLinea) {
+      posiciones.current.porLinea.clear();
+      lineaPorMostrar.current = lineaId;
+      if (cambiaFiltro) setFiltro('todos');
+      setLineaAbierta(lineaId);
+      if (cambiaEtapa) irA('productos');
+      return;
+    }
+    lineaPorMostrar.current = lineaId;
+    mostrarLineaPedida();
+  }
+
+  function abrirLinea(lineaId: string): void {
+    enfocarLinea(lineaId, { cambiarFiltro: true, cambiarEtapa: true });
+  }
+
+  /** Scrolls a phone to the requested line once every offset it needs has been measured. */
   function mostrarLineaPedida(): void {
     const destino = lineaPorMostrar.current;
     const { etapa: yEtapa, filas: yFilas, porLinea } = posiciones.current;
     const yFila = destino === null ? undefined : porLinea.get(destino);
     if (yEtapa === null || yFilas === null || yFila === undefined) return;
     lineaPorMostrar.current = null;
-    cuerpoRef.current?.scrollTo({ y: yEtapa + yFilas + yFila, animated: true });
+    cuerpoRef.current?.scrollTo({ y: Math.max(0, yEtapa + yFilas + yFila), animated: true });
   }
 
   function medir(donde: 'etapa' | 'filas', evento: LayoutChangeEvent): void {
@@ -627,10 +652,12 @@ export default function FacturaRevisionView(props: FacturaRevisionViewProps): Re
   }
 
   async function materializarCompra(): Promise<void> {
-    const revision = control.ultimaFila;
-    if (!revision || !puedeMaterializar || materializando) return;
+    if (!puedePreparar || hayBorradorPrecio || materializando) return;
     setMaterializando(true);
     try {
+      const revision = await control.asegurarAprobada(motivoGuardado);
+      if (!revision) return;
+      setMotivoGuardado('');
       const { data, error } = await supabase.functions.invoke('materializar-compra-factura', {
         body: { facturaId, revision: revision.revision, fingerprint: revision.fingerprint, versionEsperada: revision.facturaVersion },
       });
@@ -704,7 +731,7 @@ export default function FacturaRevisionView(props: FacturaRevisionViewProps): Re
   }
 
   function agregarRenglonOmitido(): void {
-    const motivo = nueva.motivo.trim();
+    const motivo = nueva.motivo.trim() || 'Agregado manualmente';
     const campos: Array<[keyof CorreccionesLinea, string]> = [
       ['descripcion', nueva.descripcion],
       ['codigoProveedor', nueva.codigo],
@@ -857,16 +884,16 @@ export default function FacturaRevisionView(props: FacturaRevisionViewProps): Re
         <Texto small tone="muted">Si falta un producto de la factura, agrégalo aquí. Queda en esta misma revisión y no cambia los productos ya encontrados.</Texto>
         <Entrada testID="revision-agregar-descripcion" label="Descripción del producto que falta" value={nueva.descripcion} onChangeText={v => setNueva(n => ({ ...n, descripcion: v }))} />
         <Entrada testID="revision-agregar-codigo" label="Código impreso (opcional)" value={nueva.codigo} onChangeText={v => setNueva(n => ({ ...n, codigo: v }))} />
-        <Entrada testID="revision-agregar-cantidad" label="Cantidad (opcional)" value={nueva.cantidad} keyboardType="decimal-pad" onChangeText={v => setNueva(n => ({ ...n, cantidad: v }))} />
+        <Entrada testID="revision-agregar-cantidad" label="Cantidad (opcional)" value={nueva.cantidad} keyboardType="decimal-pad" onChangeText={v => setNueva(n => ({ ...n, cantidad: v.replace(/,/g, '.') }))} />
         <Entrada testID="revision-agregar-unidad" label="Unidad (opcional)" value={nueva.unidad} onChangeText={v => setNueva(n => ({ ...n, unidad: v }))} />
         {esUsd ? (
-          <Entrada testID="revision-agregar-precio" label="Costo unitario (opcional)" value={nueva.precio} keyboardType="decimal-pad" onChangeText={v => setNueva(n => ({ ...n, precio: v }))} />
+          <Entrada testID="revision-agregar-precio" label="Costo unitario (opcional)" value={nueva.precio} keyboardType="decimal-pad" onChangeText={v => setNueva(n => ({ ...n, precio: v.replace(/,/g, '.') }))} />
         ) : (
           <Texto testID="revision-agregar-precio-oculto" small tone="warning">{oculto}</Texto>
         )}
-        <Entrada testID="revision-agregar-iva" label="IVA % (opcional)" value={nueva.iva} keyboardType="decimal-pad" onChangeText={v => setNueva(n => ({ ...n, iva: v }))} />
-        <Entrada testID="revision-agregar-motivo" label="Motivo para agregar este producto" value={nueva.motivo} onChangeText={v => setNueva(n => ({ ...n, motivo: v }))} />
-        <Boton testID="revision-agregar-manual" label="Agregar producto que falta" disabled={nueva.descripcion.trim() === '' || nueva.motivo.trim() === ''} onPress={agregarRenglonOmitido} />
+        <Entrada testID="revision-agregar-iva" label="IVA % (opcional)" value={nueva.iva} keyboardType="decimal-pad" onChangeText={v => setNueva(n => ({ ...n, iva: v.replace(/,/g, '.') }))} />
+        <Entrada testID="revision-agregar-motivo" label="Motivo para agregar este producto (opcional)" value={nueva.motivo} onChangeText={v => setNueva(n => ({ ...n, motivo: v }))} />
+        <Boton testID="revision-agregar-manual" label="Agregar producto que falta" disabled={nueva.descripcion.trim() === ''} onPress={agregarRenglonOmitido} />
       </View>
     );
   }
@@ -878,9 +905,33 @@ export default function FacturaRevisionView(props: FacturaRevisionViewProps): Re
     const llave = llavePorLinea.get(linea.lineaId) ?? `m${index + 1}`;
     const origen = control.extraccion?.lineas.find(l => l.numeroLinea === linea.numeroLinea) ?? null;
     const contextoCaptura = control.contextoActual();
-    const seleccionar = modo === 'fila' ? () => setLineaAbierta(linea.lineaId) : () => setLineaAbierta(actual => (actual === linea.lineaId ? null : linea.lineaId));
+    const seleccionar = modo === 'fila'
+      ? () => setLineaAbierta(linea.lineaId)
+      : () => {
+          if (lineaAbierta === linea.lineaId) {
+            Keyboard.dismiss();
+            posiciones.current.porLinea.clear();
+            lineaPorMostrar.current = null;
+            setLineaAbierta(null);
+          } else {
+            enfocarLinea(linea.lineaId);
+          }
+        };
     // Side by side the detail stays open: with nothing left to review the selection simply stays where it is.
-    const siguiente = (): void => setLineaAbierta(siguientePorRevisar(estados, linea.lineaId) ?? (modo === 'completo' ? null : linea.lineaId));
+    const siguiente = (): void => {
+      const destino = siguientePorRevisar(estados, linea.lineaId);
+      if (modo === 'completo') {
+        if (destino) enfocarLinea(destino);
+        else {
+          Keyboard.dismiss();
+          posiciones.current.porLinea.clear();
+          lineaPorMostrar.current = null;
+          setLineaAbierta(null);
+        }
+        return;
+      }
+      setLineaAbierta(destino ?? linea.lineaId);
+    };
     return (
       <FacturaRevisionLinea
         key={`${linea.lineaId}-${modo}`}
@@ -953,6 +1004,9 @@ export default function FacturaRevisionView(props: FacturaRevisionViewProps): Re
         </View>
         <View testID="revision-productos-acciones" style={styles.filaAcciones}>
           {ladoALado(renderVerDocumento(), <Boton testID="revision-ir-compra" label="Ir a Compra" onPress={() => irA('compra')} />)}
+          {control.puedeGuardar && !hayBorradorPrecio ? (
+            <Boton testID="revision-guardar-productos" label="Guardar" onPress={guardarRevision} />
+          ) : null}
         </View>
       </Tarjeta>
     );
@@ -1193,7 +1247,7 @@ export default function FacturaRevisionView(props: FacturaRevisionViewProps): Re
           ) : null}
           <BotonDespliegue testID="revision-motivo-abrir" label="Agregar un motivo (opcional)" abierto={motivoAbierto || motivoGuardado !== ''} onPress={() => setMotivoAbierto(actual => !actual)} />
           {motivoAbierto || motivoGuardado !== '' ? (
-            <Entrada testID="revision-motivo-guardado" label="Motivo de esta revisión (opcional)" value={motivoGuardado} onChangeText={setMotivoGuardado} />
+            <Entrada testID="revision-motivo-guardado" label="Motivo de esta revisión (opcional)" value={motivoGuardado} onChangeText={setMotivoAbierto ? setMotivoGuardado : setMotivoGuardado} />
           ) : null}
           <Texto small tone="muted">Se crea un borrador en Compras que puedes editar. Nada cambia el inventario todavía; la emisión de compras importadas sigue bloqueada.</Texto>
         </Tarjeta>

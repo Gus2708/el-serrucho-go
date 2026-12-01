@@ -358,3 +358,72 @@ describe('FacturaCamaraFoto - web', () => {
     expect(stale.onNoDisponible).not.toHaveBeenCalled();
   });
 });
+
+describe('FacturaCamaraFoto - varias hojas', () => {
+  it('permite capturar varias hojas, quitar la última y confirmar con Usar (N hojas)', async () => {
+    const onCapturadas = jest.fn();
+    const handlers: Handlers = {
+      onClose: jest.fn(),
+      onCapturada: jest.fn(),
+      onNoDisponible: jest.fn(),
+      estaVigente: jest.fn(() => true),
+    };
+    render(
+      <ThemeProvider>
+        <FacturaCamaraFoto
+          visible
+          multiHoja
+          estaVigente={handlers.estaVigente}
+          onClose={handlers.onClose}
+          onCapturada={handlers.onCapturada}
+          onCapturadas={onCapturadas}
+        />
+      </ThemeProvider>,
+    );
+
+    expect(screen.getByText('Encuadra la hoja 1 y pulsa Tomar foto.')).toBeTruthy();
+    await pressCapture();
+    expect(screen.getByText('1 hoja capturada. Toma otra hoja o pulsa Listo.')).toBeTruthy();
+    expect(screen.getByText('Usar (1 hoja)')).toBeTruthy();
+
+    await pressCapture();
+    await pressCapture();
+    expect(screen.getByText('Usar (3 hojas)')).toBeTruthy();
+
+    await act(async () => { fireEvent.press(screen.getByTestId('camara-quitar-ultima')); });
+    expect(screen.getByText('Usar (2 hojas)')).toBeTruthy();
+
+    await act(async () => { fireEvent.press(screen.getByTestId('camara-usar-fotos')); });
+    expect(onCapturadas).toHaveBeenCalledTimes(1);
+    expect(onCapturadas.mock.calls[0][0]).toHaveLength(2);
+    expect(onCapturadas.mock.calls[0][0].map((p: { nombre: string }) => p.nombre)).toEqual(['hoja-1.jpg', 'hoja-2.jpg']);
+    expect(handlers.onCapturada).not.toHaveBeenCalled();
+  });
+
+  it('rechaza una hoja adicional si la suma supera 10 MB', async () => {
+    const onCapturadas = jest.fn();
+    const bigBytes = new Uint8Array(Math.floor(MAX_DOCUMENT_BYTES * 0.6));
+    readAsStringAsync.mockResolvedValueOnce(Buffer.from(bigBytes).toString('base64'));
+    readAsStringAsync.mockResolvedValueOnce(Buffer.from(bigBytes).toString('base64'));
+
+    render(
+      <ThemeProvider>
+        <FacturaCamaraFoto
+          visible
+          multiHoja
+          hojasPrevias={1}
+          estaVigente={() => true}
+          onClose={jest.fn()}
+          onCapturada={jest.fn()}
+          onCapturadas={onCapturadas}
+        />
+      </ThemeProvider>,
+    );
+
+    await pressCapture();
+    expect(screen.getByText('Agregar (1 hoja)')).toBeTruthy();
+    await pressCapture();
+    expect(screen.getByText('Las hojas juntas superan el límite de 10 MB.')).toBeTruthy();
+    expect(screen.getByText('Agregar (1 hoja)')).toBeTruthy();
+  });
+});

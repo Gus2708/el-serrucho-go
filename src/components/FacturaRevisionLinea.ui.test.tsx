@@ -131,13 +131,22 @@ describe('candidate cards', () => {
     view.rerender(<ThemeProvider><FacturaRevisionLinea {...p} /></ThemeProvider>);
     expect(textos(`${ID}-manual-elegido`)).toEqual(['BATERIA RECARGABLE 20V', 'Código 00123 · Existencia 0 UND', 'Precio actual: $48.50 (IVA incluido)']);
     expect(textos(`${ID}-manual-buscar`)).toEqual(['Buscar otro']);
-    expect(screen.getByTestId(`${ID}-manual-aplicar`).props.accessibilityState.disabled).toBe(true);
+    expect(screen.getByTestId(`${ID}-manual-aplicar`).props.accessibilityState.disabled).toBe(false);
     fireEvent.press(screen.getByTestId(`${ID}-manual-motivo-sugerido`));
     expect(p.onEditar).not.toHaveBeenCalled();
     expect(p.onAsociarManual).not.toHaveBeenCalled();
     fireEvent.press(screen.getByTestId(`${ID}-manual-aplicar`));
     expect(p.onAsociarManual).toHaveBeenCalledWith('La sugerencia era otro producto', '48.5');
     expect(p.onEditar).not.toHaveBeenCalled();
+  });
+
+  it('uses a default motive when applying a manual inventory product without typing one', () => {
+    const elegido = producto('00123', 'BATERIA RECARGABLE 20V', { existencia: 0, precio_venta: 48.5 });
+    const p = props(undefined, { inventario: { producto: elegido, aviso: null, onBuscar: jest.fn() } });
+    draw(p);
+    fireEvent.press(screen.getByTestId(`${ID}-manual-abrir`));
+    fireEvent.press(screen.getByTestId(`${ID}-manual-aplicar`));
+    expect(p.onAsociarManual).toHaveBeenCalledWith('Seleccionado manualmente', '48.5');
   });
 
   it('prefills a pending inventory choice with its current price, editable before it is applied', () => {
@@ -162,17 +171,23 @@ describe('candidate cards', () => {
     expect(textos(`${ID}-manual-aviso`)).toEqual(['Esta elección quedó desactualizada: busca el producto de nuevo.']);
   });
 
-  it('does not invent a new-product confirmation when opening the choice or selecting a motive', () => {
+  it('does not invent a new-product confirmation when opening the choice or selecting a motive, and allows default motive', () => {
     const p = props(undefined);
     draw(p);
     fireEvent.press(screen.getByTestId(`${ID}-nuevo-abrir`));
-    expect(screen.getByTestId(`${ID}-nuevo-aplicar`).props.accessibilityState.disabled).toBe(true);
+    expect(p.onMarcarNuevo).not.toHaveBeenCalled();
     fireEvent.press(screen.getByTestId(`${ID}-nuevo-motivo-sugerido`));
     expect(p.onEditar).not.toHaveBeenCalled();
     fireEvent.press(screen.getByTestId(`${ID}-nuevo-aplicar`));
     // Through the view's fenced batch, so a previous product's price is cleared with the identity (S6).
     expect(p.onMarcarNuevo).toHaveBeenCalledWith('No existe en el inventario');
     expect(p.onEditar).not.toHaveBeenCalled();
+
+    const p2 = props(undefined);
+    draw(p2);
+    fireEvent.press(screen.getByTestId(`${ID}-nuevo-abrir`));
+    fireEvent.press(screen.getByTestId(`${ID}-nuevo-aplicar`));
+    expect(p2.onMarcarNuevo).toHaveBeenCalledWith('Producto nuevo');
   });
 
   it('lead with the description, keep the code secondary and offer a short Confirmar', () => {
@@ -722,9 +737,30 @@ describe('selling price margin (as in Compras)', () => {
     expect(textos(`${ID}-margen`)).toEqual(['-29% margen']);
   });
 
-  it('says the cost or price is missing when there is no net cost yet', () => {
+  it('distinguishes missing net cost due to IVA/units from actually missing cost or selling price', () => {
     draw(props(undefined, { efectiva: confirmado, precioVenta: '4.5', precioCatalogo: catalogo }));
+    expect(textos(`${ID}-margen`)).toEqual(['define IVA/unidades']);
+    draw(props(undefined, { efectiva: { ...confirmado, campos: { ...confirmado.campos, precioUnitario: valor(null) } }, precioVenta: '4.5', precioCatalogo: catalogo }));
     expect(textos(`${ID}-margen`)).toEqual(['falta costo/precio']);
+  });
+
+  it('normalizes decimal commas to dots in selling price, pending price and factor', () => {
+    const onEditar = jest.fn(() => ({ ok: true }));
+    const onBorradorPrecio = jest.fn();
+    draw(props(undefined, { efectiva: confirmado, calculo, precioVenta: null, precioCatalogo: catalogo, onEditar, onBorradorPrecio }));
+    fireEvent.changeText(screen.getByTestId(`${ID}-pvp-valor`), '1,5');
+    expect(onEditar).toHaveBeenCalledWith({ tipo: 'precio_venta', lineaId: 'linea-7', valor: '1.5' });
+    expect(onBorradorPrecio).toHaveBeenCalledWith('linea-7', null);
+
+    fireEvent.press(screen.getByTestId(`revision-factor-7-otro`));
+    fireEvent.changeText(screen.getByTestId(`${ID}-factor-valor`), '2,5');
+    fireEvent.press(screen.getByTestId(`${ID}-factor-aplicar`));
+    expect(onEditar).toHaveBeenCalledWith({ tipo: 'factor_conversion', lineaId: 'linea-7', valor: '2.5' });
+
+    const elegido = producto('01637', 'DESAGUE DE PISO 4', { precio_venta: 4.5 });
+    draw(props(undefined, { calculo, inventario: { producto: elegido, aviso: null, onBuscar: jest.fn() } }));
+    fireEvent.changeText(screen.getByTestId(`${ID}-pvp-valor`), '5,25');
+    expect(textos(`${ID}-margen`)).toEqual(['26% margen']);
   });
 
   it('uses the pending price of an inventory choice', () => {

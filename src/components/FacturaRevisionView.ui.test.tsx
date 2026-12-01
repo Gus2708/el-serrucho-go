@@ -151,7 +151,7 @@ function rutaDe(id: string): Ruta {
     if (tipo === 'linea') {
       if (CAMPOS_LINEA_CORREGIBLES.test(resto)) despliegues.push(`${base}-corregir`);
       else if (resto.startsWith('tasaIva-')) despliegues.push(`${base}-mas`, `revision-iva-${n}-otro`);
-      else if (resto.startsWith('factor-')) despliegues.push(`revision-factor-${n}-otro`);
+      else if (resto.startsWith('factor-')) despliegues.push(`revision-factor-${n}-cambiar`, `revision-factor-${n}-otro`);
       else if (resto.startsWith('manual-')) despliegues.push(`${base}-cambiar-producto`, `${base}-manual-abrir`);
       else if (resto.startsWith('nuevo-')) despliegues.push(`${base}-cambiar-producto`, `${base}-nuevo-abrir`);
       else if (/^(candidato|tarjeta)-/.test(resto)) despliegues.push(`${base}-cambiar-producto`, `${base}-ver-otras`);
@@ -166,6 +166,7 @@ function rutaDe(id: string): Ruta {
     return { etapa: 'leer', despliegues: ['revision-cab-detalles', ...(CAMPOS_CABECERA_EXTRA.includes(campo) ? ['revision-cab-mas'] : []), `revision-cab-${campo}-corregir`] };
   }
   if (/^revision-agregar-/.test(id)) return { etapa: 'productos', despliegues: ['revision-agregar-abrir'] };
+  if (id === 'revision-guardar-productos') return { etapa: 'productos', despliegues: [] };
   if (/^revision-(extraer|iniciar-.*|aplicar-.*|reemplazo-motivo|cabecera-.*)$/.test(id)) return { etapa: 'leer', despliegues: ['revision-detalles-tecnicos'] };
   // Answered invoice settings collapse into one summary: its Cambiar reopens the existing controls.
   if (/^revision-(tipo-.*|decision-precioIncluyeIva-.*)$/.test(id)) return { etapa: 'productos', despliegues: ['revision-ajustes-cambiar', 'revision-preguntas-cambiar'] };
@@ -508,25 +509,18 @@ describe('Extraer datos: explicit, guarded, never repeated', () => {
 });
 
 describe('review from an extraction', () => {
-  it('materializes an approved clean revision through the explicit action and resumes only the linked draft', async () => {
+  it('materializes a clean revision in one click and resumes only the linked draft', async () => {
     const repo = fakeRepo();
     invokeMaterializar.mockResolvedValue({ data: { compraId: 42 }, error: null } as never);
     await startRevision(repo);
     await confirmEverything();
     await typeId('revision-motivo-guardado', 'Revision completa');
-    await pressId('revision-guardar');
-    // After saving, approval is the one current action; preparing is not offered yet.
-    expect(screen.getByRole('button', { name: 'Confirmar revisión' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Crear borrador de compra' })).toBeNull();
-    expect(noSePuede('revision-materializar')).toBe(true);
-    await intentar('revision-materializar');
-    expect(invokeMaterializar).not.toHaveBeenCalled();
-    await pressId('revision-aprobar');
-
     expect(screen.getByRole('button', { name: 'Crear borrador de compra' })).toBeTruthy();
     expect(isDisabled('revision-materializar')).toBe(false);
     await pressId('revision-materializar');
 
+    expect(repo.guardarRevision).toHaveBeenCalledTimes(1);
+    expect(repo.aprobarRevision).toHaveBeenCalledTimes(1);
     expect(invokeMaterializar).toHaveBeenCalledTimes(1);
     expect(invokeMaterializar).toHaveBeenCalledWith('materializar-compra-factura', {
       body: { facturaId: FACTURA_1, revision: 1, fingerprint: FP, versionEsperada: 3 },
@@ -608,12 +602,11 @@ describe('review from an extraction', () => {
     expect(await screen.findByText(/No se pudo revisar todo el inventario/)).toBeTruthy();
   });
 
-  it('records a new-product intention only with an explicit motive and creates nothing', async () => {
+  it('records a new-product intention with default or custom motive and creates nothing', async () => {
     const repo = fakeRepo();
     await startRevision(repo);
-    expect(isDisabled('revision-linea-3-nuevo-aplicar')).toBe(true);
-    await typeId('revision-linea-3-nuevo-motivo', 'No existe en el catalogo completo');
     expect(isDisabled('revision-linea-3-nuevo-aplicar')).toBe(false);
+    await typeId('revision-linea-3-nuevo-motivo', 'No existe en el catalogo completo');
     await pressId('revision-linea-3-nuevo-aplicar');
     expect(textOf('revision-linea-3-decision')).toMatch(/Producto nuevo/);
     expect(textOf('revision-linea-3-decision')).toMatch(/sin crear/i);
@@ -655,7 +648,7 @@ describe('review from an extraction', () => {
     await startRevision(repo);
     expect(isDisabled('revision-linea-1-cantidad-aplicar')).toBe(true);
     await typeId('revision-linea-1-cantidad-valor', '12');
-    expect(isDisabled('revision-linea-1-cantidad-aplicar')).toBe(true);
+    expect(isDisabled('revision-linea-1-cantidad-aplicar')).toBe(false);
     await typeId('revision-linea-1-cantidad-motivo', 'Cantidad ilegible');
     await pressId('revision-linea-1-cantidad-aplicar');
     expect(textOf('revision-linea-1-cantidad-original')).toContain('10');
@@ -714,9 +707,8 @@ describe('calculation, blockers and approval', () => {
     const repo = fakeRepo();
     await startRevision(repo);
     const blockers = textOf('revision-bloqueos');
-    expect(blockers).toMatch(/todas las hojas/i);
-    expect(blockers).toMatch(/recepción/i);
     expect(blockers).toMatch(/IVA/);
+    expect(byId('revision-ir-linea-1').props.accessibilityHint).toMatch(/Falta elegir el producto del inventario/);
     expect(textOf('revision-estado')).toBe('Faltan datos por revisar');
     expect(noSePuede('revision-aprobar')).toBe(true);
     expect(noSePuede('revision-materializar')).toBe(true);
@@ -748,22 +740,22 @@ describe('calculation, blockers and approval', () => {
     expect(noSePuede('revision-aprobar')).toBe(true);
   });
 
-  it('shows an inexact included-VAT division as a blocker instead of rounding it', async () => {
+  it('rounds an inexact included-VAT division commercially instead of blocking', async () => {
     const repo = fakeRepo();
     await startRevision(repo);
     await confirmEverything();
     await pressId('revision-decision-precioIncluyeIva-si');
-    expect(byId('revision-ir-linea-1').props.accessibilityHint).toMatch(/división.*exacta|no es exacta/i);
-    expect(textOf('revision-totales')).toMatch(/desconocido/i);
+    expect(textOf('revision-bloqueos')).toMatch(/Sin bloqueos/);
+    expect(textOf('revision-totales')).toContain('$18.95');
   });
 
-  it('saves the complete review, then attests it explicitly: Validada only after both', async () => {
+  it('saves the complete review from Productos, then approves and materializes on Crear borrador de compra', async () => {
     const repo = fakeRepo();
+    invokeMaterializar.mockResolvedValue({ data: { compraId: 55 }, error: null } as never);
     await startRevision(repo);
     await confirmEverything();
-    expect(noSePuede('revision-aprobar')).toBe(true);
     await typeId('revision-motivo-guardado', 'Primera revision completa');
-    await pressId('revision-guardar');
+    await pressId('revision-guardar-productos');
 
     expect(repo.guardarRevision).toHaveBeenCalledTimes(1);
     const saved = repo.guardarRevision.mock.calls[0][0] as GuardarRevisionInput;
@@ -773,7 +765,7 @@ describe('calculation, blockers and approval', () => {
     expect(textOf('revision-estado')).toBe('Revisada: falta confirmar');
     expect(repo.aprobarRevision).not.toHaveBeenCalled();
 
-    await pressId('revision-aprobar');
+    await pressId('revision-materializar');
     expect(repo.aprobarRevision).toHaveBeenCalledWith({ facturaId: FACTURA_1, revision: 1, fingerprint: FP, facturaVersion: 3 });
     expect(textOf('revision-estado')).toBe('Lista para crear la compra');
     expect(screen.getByText(/Nada cambia el inventario todavía/i)).toBeTruthy();
@@ -802,9 +794,9 @@ describe('persistence, retry and conflicts', () => {
       .mockImplementation(async (input: GuardarRevisionInput) => ({ revision: input.revisionEsperada + 1, fingerprint: FP, replay: true }));
     await startRevision(repo);
     await confirmEverything();
-    await pressId('revision-guardar');
+    await pressId('revision-guardar-productos');
     expect(await screen.findByText(/Sin conexión/)).toBeTruthy();
-    await pressId('revision-guardar');
+    await pressId('revision-guardar-productos');
     const [first, second] = repo.guardarRevision.mock.calls.map(call => call[0] as GuardarRevisionInput);
     expect(second.clave).toBe(first.clave);
     expect(second.contenido).toEqual(first.contenido);
@@ -813,7 +805,7 @@ describe('persistence, retry and conflicts', () => {
     await typeId('revision-linea-1-cantidad-valor', '11');
     await typeId('revision-linea-1-cantidad-motivo', 'Correccion posterior');
     await pressId('revision-linea-1-cantidad-aplicar');
-    await pressId('revision-guardar');
+    await pressId('revision-guardar-productos');
     const third = repo.guardarRevision.mock.calls[2][0] as GuardarRevisionInput;
     expect(third.clave).not.toBe(first.clave);
     expect(third.revisionEsperada).toBe(1);
@@ -909,7 +901,7 @@ describe('identity fences and stale approval', () => {
     let uid: string | null = OWNER_A;
     await startRevision(repo, { getSessionUid: () => uid });
     await confirmEverything();
-    await pressId('revision-guardar');
+    await pressId('revision-guardar-productos');
     uid = null;
     await act(async () => release({ revision: 1, fingerprint: FP, replay: false }));
     await settle();
@@ -1002,8 +994,8 @@ describe('no side effects beyond the review contract', () => {
     const repo = fakeRepo();
     await startRevision(repo);
     await confirmEverything();
-    await pressId('revision-guardar');
-    await pressId('revision-aprobar');
+    invokeMaterializar.mockResolvedValue({ data: { compraId: 99 }, error: null } as never);
+    await pressId('revision-materializar');
     expect(Object.keys(repo).sort()).toEqual(['aprobarRevision', 'buscarCandidatos', 'extraer', 'guardarRevision', 'leerColisionesBarras', 'leerExtracciones', 'leerProductos', 'leerRevisiones']);
     expect(repo.extraer).not.toHaveBeenCalled();
     expect(within(screen.getByTestId('revision-estado')).queryByText(/compra emitida/i)).toBeNull();
@@ -1106,8 +1098,8 @@ describe('PVP suggestion: document type, subdued placeholder, typed price (S18)'
     expect(valueOf(pvp(3))).toBe('20');
     expect(maybeId(pvpEstado(3))).toBeNull();
     expect(textOf(pvpDetalle(3))).toContain('Se usará tu precio: $20.00');
-    expect(isDisabled('revision-guardar')).toBe(false);
-    await pressId('revision-guardar');
+    expect(isDisabled('revision-guardar-productos')).toBe(false);
+    await pressId('revision-guardar-productos');
     const saved = lastSaved(repo).contenido;
     expect(saved.cabecera.tipoDocumento).toBe('factura');
     expect(saved.lineas[2].precioVenta).toBe('20');
@@ -1119,7 +1111,7 @@ describe('PVP suggestion: document type, subdued placeholder, typed price (S18)'
     const repo = fakeRepo();
     await listaConCosto(repo);
     await pressId('revision-tipo-nota_entrega');
-    await pressId('revision-guardar');
+    await pressId('revision-guardar-productos');
     const saved = lastSaved(repo).contenido;
     expect(saved.cabecera.tipoDocumento).toBe('nota_entrega');
     expect(JSON.stringify(saved.lineas)).not.toContain('precioVenta');
@@ -1129,7 +1121,7 @@ describe('PVP suggestion: document type, subdued placeholder, typed price (S18)'
     const repo = fakeRepo();
     await startRevision(repo);
     await confirmEverything('nuevo');
-    await pressId('revision-guardar');
+    await pressId('revision-guardar-productos');
     expect(JSON.stringify(lastSaved(repo).contenido)).not.toMatch(/tipoDocumento|precioVenta/);
   });
 
@@ -1141,7 +1133,7 @@ describe('PVP suggestion: document type, subdued placeholder, typed price (S18)'
     expect(valueOf(pvp(1))).toBe('12');
     expect(maybeId(pvpEstado(1))).toBeNull();
     expect(textOf(pvpDetalle(1))).toBe('Precio actual del inventario (IVA incluido): $12.00');
-    await pressId('revision-guardar');
+    await pressId('revision-guardar-productos');
     const saved = lastSaved(repo).contenido;
     expect(saved.lineas.map(l => l.precioVenta)).toEqual(['12', '9.5', '4']);
     // Documentary quantity and cost are untouched by the catalog row.
@@ -1176,7 +1168,7 @@ describe('PVP suggestion: document type, subdued placeholder, typed price (S18)'
     await typeId(pvp(3), '');
     expect(valueOf(pvp(3))).toBe('');
     expect(textOf(pvpDetalle(3))).toContain('Se usará el precio sugerido: $30.16');
-    await pressId('revision-guardar');
+    await pressId('revision-guardar-productos');
     expect(JSON.stringify(lastSaved(repo).contenido.lineas)).not.toContain('precioVenta');
   });
 
@@ -1213,8 +1205,19 @@ describe('PVP suggestion: document type, subdued placeholder, typed price (S18)'
   });
 
   describe('invalid text never falls back to the suggestion', () => {
-    it.each([['comma decimal', '12,5'], ['intermediate dot', '15.'], ['zero', '0'], ['negative', '-5'], ['letters', '20a'], ['13 integer digits', '1234567890123']])(
-      'keeps %s visible, blocks Guardar and Aprobar and says what to fix',
+    it('normalizes comma decimal 12,5 to 12.5 and saves it', async () => {
+      const repo = fakeRepo();
+      await listaConCosto(repo);
+      await pressId('revision-tipo-factura');
+      await typeId(pvp(3), '12,5');
+      expect(valueOf(pvp(3))).toBe('12.5');
+      expect(maybeId('revision-pvp-pendiente')).toBeNull();
+      await pressId('revision-guardar-productos');
+      expect(lastSaved(repo).contenido.lineas[2].precioVenta).toBe('12.5');
+    });
+
+    it.each([['intermediate dot', '15.'], ['zero', '0'], ['negative', '-5'], ['letters', '20a'], ['13 integer digits', '1234567890123']])(
+      'keeps %s visible, blocks Guardar and Preparar and says what to fix',
       async (_nombre, texto) => {
         const repo = fakeRepo();
         await listaConCosto(repo);
@@ -1224,7 +1227,7 @@ describe('PVP suggestion: document type, subdued placeholder, typed price (S18)'
         expect(textOf(pvpEstado(3))).toMatch(/no válido/i);
         expect(textOf('revision-pvp-pendiente')).toMatch(/Corrige el precio de venta del producto 3/);
         expect(noSePuede('revision-guardar')).toBe(true);
-        expect(noSePuede('revision-aprobar')).toBe(true);
+        expect(noSePuede('revision-materializar')).toBe(true);
         await pressId('revision-guardar');
         expect(repo.guardarRevision).not.toHaveBeenCalled();
       }
@@ -1247,7 +1250,7 @@ describe('PVP suggestion: document type, subdued placeholder, typed price (S18)'
       expect(noSePuede('revision-guardar')).toBe(true);
       await typeId(pvp(3), '15.5');
       expect(maybeId('revision-pvp-pendiente')).toBeNull();
-      expect(isDisabled('revision-guardar')).toBe(false);
+      expect(isDisabled('revision-guardar-productos')).toBe(false);
       await typeId(pvp(3), '15.');
       await typeId(pvp(3), '');
       expect(maybeId('revision-pvp-pendiente')).toBeNull();
@@ -1260,7 +1263,7 @@ describe('PVP suggestion: document type, subdued placeholder, typed price (S18)'
       repo.leerExtracciones.mockResolvedValue([extraccionRow()]);
       await openView(repo, { onDirtyChange });
       expect(onDirtyChange).toHaveBeenLastCalledWith(false);
-      await typeId(pvp(3), '12,5');
+      await typeId(pvp(3), '12a');
       expect(onDirtyChange).toHaveBeenLastCalledWith(true);
       await typeId(pvp(3), '');
       expect(onDirtyChange).toHaveBeenLastCalledWith(false);
@@ -1270,8 +1273,8 @@ describe('PVP suggestion: document type, subdued placeholder, typed price (S18)'
       const repo = fakeRepo();
       repo.guardarRevision.mockRejectedValue(new RevisionRepositoryError('revision_obsoleta'));
       await listaConCosto(repo);
-      await pressId('revision-guardar');
-      await typeId(pvp(3), '12,5');
+      await pressId('revision-guardar-productos');
+      await typeId(pvp(3), '12a');
       await pressId('revision-recargar');
       await settle();
       expect(maybeId('revision-pvp-pendiente')).toBeNull();
@@ -1305,13 +1308,13 @@ describe('PVP suggestion: document type, subdued placeholder, typed price (S18)'
       const repo = fakeRepo();
       await listaConCosto(repo);
       await typeId(pvp(2), '20');
-      await typeId(pvp(1), '12,5');
+      await typeId(pvp(1), '12a');
       await typeId('revision-cab-moneda-valor', 'EUR');
       await typeId('revision-cab-moneda-motivo', 'Documento en euros');
       await pressId('revision-cab-moneda-aplicar');
       expect(maybeId(pvp(1))).toBeNull();
       expect(screen.queryByDisplayValue('20')).toBeNull();
-      expect(screen.queryByDisplayValue('12,5')).toBeNull();
+      expect(screen.queryByDisplayValue('12a')).toBeNull();
       expect(maybeId('revision-pvp-pendiente')).toBeNull();
       await pressId('revision-cab-moneda-revertir');
       expect(valueOf(pvp(2))).toBe('20');
@@ -1324,12 +1327,12 @@ describe('PVP suggestion: document type, subdued placeholder, typed price (S18)'
       repo.leerExtracciones.mockResolvedValue([extraccionRow()]);
       const view = await openView(repo, { getSessionUid: () => uid });
       await pressId(`revision-iniciar-${EXT}`);
-      await typeId(pvp(1), '12,5');
-      expect(valueOf(pvp(1))).toBe('12,5');
+      await typeId(pvp(1), '12a');
+      expect(valueOf(pvp(1))).toBe('12a');
       uid = OWNER_B;
       view.rerenderUi(<FacturaRevisionView {...props(repo, { getSessionUid: () => uid })} />);
       await settle();
-      expect(screen.queryByDisplayValue('12,5')).toBeNull();
+      expect(screen.queryByDisplayValue('12a')).toBeNull();
       expect(maybeId('revision-pvp-pendiente')).toBeNull();
     });
 
@@ -1338,11 +1341,11 @@ describe('PVP suggestion: document type, subdued placeholder, typed price (S18)'
       repo.leerExtracciones.mockResolvedValue([extraccionRow()]);
       const view = await openView(repo);
       await pressId(`revision-iniciar-${EXT}`);
-      await typeId(pvp(1), '12,5');
+      await typeId(pvp(1), '12a');
       repo.leerExtracciones.mockResolvedValue([]);
       view.rerenderUi(<FacturaRevisionView {...props(repo, { facturaId: 'f0000000-0000-4000-8000-000000000002' })} />);
       await settle();
-      expect(screen.queryByDisplayValue('12,5')).toBeNull();
+      expect(screen.queryByDisplayValue('12a')).toBeNull();
       expect(maybeId('revision-pvp-pendiente')).toBeNull();
       expect(maybeId('revision-linea-1')).toBeNull();
     });
@@ -1358,7 +1361,7 @@ const desplegado = (id: string): boolean => Boolean(screen.getByTestId(id).props
 const textoDeId = (id: string): string => textoDe(screen.getByTestId(id));
 
 async function pulsarYa(id: string): Promise<void> {
-  if (/^revision-(tipo-|decision-precioIncluyeIva-|iva-factura-|descuento-factura-)/.test(id) && id !== 'revision-ajustes-cambiar' && screen.queryByTestId('revision-ajustes-cambiar')) fireEvent.press(screen.getByTestId('revision-ajustes-cambiar'));
+  if ((/^revision-(tipo-|decision-precioIncluyeIva-|iva-factura-|descuento-factura-)/.test(id) || id === 'revision-preguntas-cambiar') && id !== 'revision-ajustes-cambiar' && screen.queryByTestId('revision-ajustes-cambiar')) fireEvent.press(screen.getByTestId('revision-ajustes-cambiar'));
   if (/^revision-(tipo-|decision-precioIncluyeIva-)/.test(id) && screen.queryByTestId('revision-preguntas-cambiar')) fireEvent.press(screen.getByTestId('revision-preguntas-cambiar'));
   if (/^revision-cab-/.test(id) && id !== 'revision-cab-detalles' && screen.queryByTestId('revision-cab-detalles')?.props.accessibilityState.expanded === false) fireEvent.press(screen.getByTestId('revision-cab-detalles'));
   await act(async () => {
@@ -1523,7 +1526,7 @@ describe('guided review: stage control', () => {
     await settle();
     expect(etapaActual()).toBe('productos');
     await pulsarYa('revision-linea-1-abrir');
-    await escribirYa('revision-linea-1-pvp-valor', '12,5');
+    await escribirYa('revision-linea-1-pvp-valor', '12a');
     expect(onDirtyChange).toHaveBeenLastCalledWith(true);
 
     await pulsarYa('revision-ir-compra');
@@ -1537,7 +1540,7 @@ describe('guided review: stage control', () => {
 
     view.rerenderUi(controlada('productos'));
     await settle();
-    expect(screen.getByTestId('revision-linea-1-pvp-valor').props.value).toBe('12,5');
+    expect(screen.getByTestId('revision-linea-1-pvp-valor').props.value).toBe('12a');
   });
 
   it('sends the person back to Leer when a later stage is requested without content', async () => {
@@ -1554,7 +1557,7 @@ describe('guided review: stage control', () => {
 describe('guided review: Productos', () => {
   it('shows what each line still needs and counts the ready ones as the decisions are made', async () => {
     const repo = fakeRepo();
-    await revisarLeido(repo);
+    await revisarLeido(repo, {}, payload({}, [linea(1, { tasaIva: null }), linea(2, { tasaIva: null }), linea(3, { tasaIva: null })]));
     await aProductos();
     expect(textoDeId('revision-productos-resumen')).toBe('0 de 3 listos');
     for (const n of [1, 2, 3]) expect(textoDeId(`revision-linea-${n}-estado`)).toBe('Elige el producto');
@@ -1563,9 +1566,6 @@ describe('guided review: Productos', () => {
     await pulsarYa('revision-linea-1-candidato-00123');
     expect(textoDeId('revision-linea-1-estado')).toBe('Falta IVA');
     await pulsarYa('revision-iva-factura-16');
-    await pulsarYa('revision-iva-factura-aplicar');
-    expect(textoDeId('revision-linea-1-estado')).toBe('Faltan unidades por paquete');
-    await pulsarYa('revision-factor-1-uno');
     expect(textoDeId('revision-linea-1-estado')).toBe('Listo');
     expect(textoDeId('revision-productos-resumen')).toBe('1 de 3 listos');
   });
@@ -1609,8 +1609,9 @@ describe('guided review: Productos', () => {
     await escribirYa('revision-linea-3-nuevo-motivo', 'No está en el inventario');
     await pulsarYa('revision-linea-3-nuevo-aplicar');
     expect(textoDeId('revision-linea-3-decision')).toMatch(/Producto nuevo/);
-    expect(textoDeId('revision-linea-3-estado')).toBe('Falta IVA');
+    expect(textoDeId('revision-linea-3-estado')).toBe('Nuevo: escanea el código');
     expect(aqui('revision-linea-3-barras-escanear')).toBe(true);
+    expect(aqui('revision-linea-3-barras-usar-factura')).toBe(true);
 
     await pulsarYa('revision-linea-1-abrir');
     await pulsarYa('revision-linea-1-manual-abrir');
@@ -1645,9 +1646,6 @@ describe('guided review: Productos', () => {
     await aProductos();
     await pulsarYa('revision-linea-1-abrir');
     await pulsarYa('revision-linea-1-candidato-00123');
-    await pulsarYa('revision-iva-factura-16');
-    await pulsarYa('revision-iva-factura-aplicar');
-    await pulsarYa('revision-factor-1-uno');
     expect(textoDeId('revision-filtro-pendientes')).toBe('Faltan (2)');
     expect(textoDeId('revision-filtro-listos')).toBe('Listos (1)');
     await pulsarYa('revision-filtro-pendientes');
@@ -1706,20 +1704,17 @@ describe('guided review: Productos', () => {
 });
 
 describe('guided review: quick IVA and units controls', () => {
-  it('sends exactly the edits of the manual path and applies nothing before the person chooses', async () => {
+  it('sends exactly the edits of the manual path and lets per-line VAT and units be adjusted', async () => {
     const repo = fakeRepo();
-    await revisarLeido(repo);
+    await revisarLeido(repo, {}, payload({}, [linea(1, { tasaIva: null }), linea(2, { tasaIva: null }), linea(3, { tasaIva: null })]));
     await aProductos();
 
     await pulsarYa('revision-linea-1-abrir');
     await pulsarYa('revision-linea-1-mas');
     expect(textoDeId('revision-iva-1-estado')).toBe('Sin definir');
-    expect(screen.getByText(/El documento indica IVA 16\. Es solo referencia/)).toBeTruthy();
-    expect(textoDeId('revision-factor-1-estado')).toBe('Sin confirmar');
-    await pulsarYa('revision-iva-1-16');
-    await pulsarYa('revision-factor-1-uno');
-    expect(textoDeId('revision-iva-1-estado')).toBe('Indicado: 16 %');
     expect(textoDeId('revision-factor-1-estado')).toBe('Confirmado: 1');
+    await pulsarYa('revision-iva-1-16');
+    expect(textoDeId('revision-iva-1-estado')).toBe('Indicado: 16 %');
 
     await pulsarYa('revision-linea-2-abrir');
     await pulsarYa('revision-linea-2-mas');
@@ -1727,8 +1722,9 @@ describe('guided review: quick IVA and units controls', () => {
     await escribirYa('revision-linea-2-tasaIva-valor', '16');
     await escribirYa('revision-linea-2-tasaIva-motivo', 'IVA indicado manualmente: 16 %');
     await pulsarYa('revision-linea-2-tasaIva-aplicar');
+    await pulsarYa('revision-factor-2-cambiar');
     await pulsarYa('revision-factor-2-otro');
-    await escribirYa('revision-linea-2-factor-valor', '1');
+    await escribirYa('revision-linea-2-factor-valor', '2');
     await pulsarYa('revision-linea-2-factor-aplicar');
 
     await pulsarYa('revision-linea-3-abrir');
@@ -1741,12 +1737,12 @@ describe('guided review: quick IVA and units controls', () => {
     expect(lineas[0].correcciones.tasaIva).toEqual({ valor: '16', motivo: 'IVA indicado manualmente: 16 %' });
     expect(lineas[0].correcciones.tasaIva).toEqual(lineas[1].correcciones.tasaIva);
     expect(lineas[0].factorConversion).toBe('1');
-    expect(lineas[0].factorConversion).toBe(lineas[1].factorConversion);
+    expect(lineas[1].factorConversion).toBe('2');
     expect(lineas[2].correcciones.tasaIva).toEqual({ valor: '0', motivo: 'IVA indicado manualmente: 0 %' });
-    expect(lineas[2].factorConversion).toBeNull();
+    expect(lineas[2].factorConversion).toBe('1');
   });
 
-  it('applies no IVA or factor by default: every line saves without them', async () => {
+  it('keeps extracted IVA and default factor 1 without inventing manual VAT corrections', async () => {
     const repo = fakeRepo();
     await revisarLeido(repo);
     await aCompra();
@@ -1754,7 +1750,7 @@ describe('guided review: quick IVA and units controls', () => {
     const { lineas } = (repo.guardarRevision.mock.calls[0][0] as GuardarRevisionInput).contenido;
     for (const linea of lineas) {
       expect(linea.correcciones.tasaIva).toBeUndefined();
-      expect(linea.factorConversion).toBeNull();
+      expect(linea.factorConversion).toBe('1');
     }
   });
 });
@@ -1772,31 +1768,32 @@ describe('guided review: Compra', () => {
     expect(desplegado('revision-linea-1-abrir')).toBe(true);
   });
 
-  it('follows Guardar, Aprobar and Preparar with the primary action', async () => {
+  it('saves, approves and creates the purchase draft in one click from Compra', async () => {
     const repo = fakeRepo();
+    invokeMaterializar.mockResolvedValue({ data: { compraId: 77 }, error: null } as never);
     await revisarLeido(repo);
     await confirmEverything();
     irAEtapa('compra');
     expect(etapaActual()).toBe('compra');
-    expect(textoDeId('revision-guardar')).toBe('Guardar cambios');
-    await pulsarYa('revision-guardar');
-    expect(repo.guardarRevision).toHaveBeenCalledTimes(1);
-    expect(textoDeId('revision-aprobar')).toBe('Confirmar revisión');
-    expect(screen.getByTestId('revision-aprobar').props.accessibilityState.disabled).toBe(false);
-    await pulsarYa('revision-aprobar');
-    expect(repo.aprobarRevision).toHaveBeenCalledTimes(1);
     expect(textoDeId('revision-materializar')).toBe('Crear borrador de compra');
     expect(screen.getByTestId('revision-materializar').props.accessibilityState.disabled).toBe(false);
+    await pulsarYa('revision-materializar');
+    expect(repo.guardarRevision).toHaveBeenCalledTimes(1);
+    expect(repo.aprobarRevision).toHaveBeenCalledTimes(1);
+    expect(invokeMaterializar).toHaveBeenCalledWith('materializar-compra-factura', {
+      body: { facturaId: FACTURA_1, revision: 1, fingerprint: FP, versionEsperada: 3 },
+    });
+    expect(reanudarCompra).toHaveBeenCalledWith(77);
   });
 
-  it('shows the reason when approving is not possible yet', async () => {
+  it('shows the reason when creating the purchase draft is not possible yet', async () => {
     const repo = fakeRepo();
     await revisarLeido(repo);
     await aCompra();
     await pulsarYa('revision-guardar');
-    expect(textoDeId('revision-aprobar')).toBe('Confirmar revisión');
-    expect(screen.getByTestId('revision-aprobar').props.accessibilityState.disabled).toBe(true);
-    expect(textoDeId('revision-accion-razon')).toBe('Completa los datos que faltan para confirmar.');
+    expect(textoDeId('revision-materializar')).toBe('Crear borrador de compra');
+    expect(screen.getByTestId('revision-materializar').props.accessibilityState.disabled).toBe(true);
+    expect(textoDeId('revision-accion-razon')).toBe('Completa los datos que faltan para crear la compra.');
   });
 
   it('keeps the POS projection and the printed-vs-calculated differences behind "Detalles técnicos", while the emission stays announced as blocked', async () => {
@@ -1886,27 +1883,15 @@ describe('guided review: exactly one current primary action', () => {
     expect(accionesDelPie()).toHaveLength(1);
   });
 
-  it('shows one action at a time through save, approve and prepare, each with its stable id', async () => {
+  it('shows Crear borrador de compra when ready, even before manual save', async () => {
     const repo = fakeRepo();
     await revisarLeido(repo);
     await confirmEverything();
     irAEtapa('compra');
-    const nombres = ['Guardar cambios', 'Confirmar revisión', 'Crear borrador de compra'];
-    const ids = ['revision-guardar', 'revision-aprobar', 'revision-materializar'];
-    const soloEsta = (actual: number) => {
-      nombres.forEach((nombre, i) => expect(botones(nombre)).toHaveLength(i === actual ? 1 : 0));
-      ids.forEach((id, i) => expect(aqui(id)).toBe(i === actual));
-      expect(accionesDelPie()).toHaveLength(1);
-      expect(within(screen.getByTestId('revision-pie')).getByTestId(ids[actual])).toBeTruthy();
-    };
-
-    soloEsta(0);
-    await pulsarYa('revision-guardar');
-    expect(repo.guardarRevision).toHaveBeenCalledTimes(1);
-    soloEsta(1);
-    await pulsarYa('revision-aprobar');
-    expect(repo.aprobarRevision).toHaveBeenCalledTimes(1);
-    soloEsta(2);
+    expect(botones('Crear borrador de compra')).toHaveLength(1);
+    expect(aqui('revision-materializar')).toBe(true);
+    expect(accionesDelPie()).toHaveLength(1);
+    expect(within(screen.getByTestId('revision-pie')).getByTestId('revision-materializar')).toBeTruthy();
   });
 
   it('keeps the single action visible, disabled and explained when it cannot run yet', async () => {
@@ -1914,11 +1899,10 @@ describe('guided review: exactly one current primary action', () => {
     await revisarLeido(repo);
     irAEtapa('compra');
     await pulsarYa('revision-guardar');
-    expect(botones('Confirmar revisión')).toHaveLength(1);
+    expect(botones('Crear borrador de compra')).toHaveLength(1);
     expect(botones('Guardar cambios')).toHaveLength(0);
-    expect(noSePuede('revision-aprobar')).toBe(true);
-    expect(textoDeId('revision-accion-razon')).toBe('Completa los datos que faltan para confirmar.');
-    expect(aqui('revision-materializar')).toBe(false);
+    expect(noSePuede('revision-materializar')).toBe(true);
+    expect(textoDeId('revision-accion-razon')).toBe('Completa los datos que faltan para crear la compra.');
   });
 });
 
@@ -2113,11 +2097,11 @@ describe('guided review: Productos on narrow and expanded screens', () => {
     const repo = fakeRepo();
     const view = await productos(repo);
     await pulsarYa('revision-linea-1-abrir');
-    await escribirYa('revision-linea-1-pvp-valor', '12,5');
+    await escribirYa('revision-linea-1-pvp-valor', '12a');
     await pulsarYa('revision-linea-2-abrir');
     expect(screen.getByTestId('revision-pie')).toBeTruthy();
     await pulsarYa('revision-linea-1-abrir');
-    expect(screen.getByTestId('revision-linea-1-pvp-valor').props.value).toBe('12,5');
+    expect(screen.getByTestId('revision-linea-1-pvp-valor').props.value).toBe('12a');
 
     tamanoPantalla.mockReturnValue(TAMANO_TELEFONO);
     view.rerenderUi(<FacturaRevisionView {...props(repo)} />);
@@ -2126,7 +2110,7 @@ describe('guided review: Productos on narrow and expanded screens', () => {
     expect(aqui('revision-productos-paneles')).toBe(false);
     expect(desplegado('revision-linea-1-abrir')).toBe(true);
     expect(screen.getAllByTestId('revision-linea-1-pvp-valor')).toHaveLength(1);
-    expect(screen.getByTestId('revision-linea-1-pvp-valor').props.value).toBe('12,5');
+    expect(screen.getByTestId('revision-linea-1-pvp-valor').props.value).toBe('12a');
   });
 
   it('moves the selection to the next line that is not ready without closing the detail', async () => {
@@ -2146,20 +2130,16 @@ describe('post-E2E: blockers stay with their own line', () => {
     await revisarLeido(repo);
     await aCompra();
     const todo = textoDeId('revision-bloqueos');
-    expect(todo.indexOf('todas las hojas')).toBeLessThan(todo.indexOf('Producto 1'));
+    expect(todo.indexOf('incluyen IVA')).toBeLessThan(todo.indexOf('Producto 1'));
     const documento = textoDeId('revision-bloqueos-documento');
-    expect(documento).toMatch(/todas las hojas/);
-    expect(documento).toMatch(/recepción/);
     expect(documento).toMatch(/incluyen IVA/);
     expect(documento).not.toMatch(/Producto [0-9]/);
     for (const n of [1, 2, 3]) {
       const grupo = screen.getByTestId(`revision-bloqueos-linea-${n}`);
       const texto = textoDe(grupo);
       const pista = within(grupo).getByTestId(`revision-ir-linea-${n}`).props.accessibilityHint as string;
-      expect(texto).toContain(`Producto ${n} · producto, IVA, unidades`);
+      expect(texto).toContain(`Producto ${n} · producto`);
       expect(pista).toContain('Falta elegir el producto del inventario.');
-      expect(pista).toContain('Falta la tasa de IVA.');
-      expect(pista).toContain('Falta indicar cuántas unidades trae cada una.');
       for (const otro of [1, 2, 3].filter(m => m !== n)) expect(texto).not.toContain(`Producto ${otro}`);
       expect(within(grupo).getAllByRole('button')).toHaveLength(1);
     }
@@ -2217,6 +2197,73 @@ describe('post-E2E: scrolling', () => {
     expect(scrollTo).not.toHaveBeenCalled();
   });
 
+  it('on a phone, "Revisar siguiente" clears stale pre-collapse positions and scrolls to the newly opened card post-collapse Y', async () => {
+    const repo = fakeRepo();
+    await revisarLeido(repo);
+    await aProductos();
+    await act(async () => {
+      layout('revision-etapa-productos', 100);
+      layout('revision-productos-filas', 200);
+      layout('revision-fila-1', 0);
+      layout('revision-fila-2', 900);
+      layout('revision-fila-3', 1000);
+    });
+    await pulsarYa('revision-linea-1-abrir');
+    scrollTo.mockClear();
+
+    await pulsarYa('revision-accion-principal');
+    expect(desplegado('revision-linea-2-abrir')).toBe(true);
+    // Collapsing card 1 fires before card 2's new post-collapse layout: must NOT jump to stale y=900.
+    await act(async () => {
+      layout('revision-fila-1', 0);
+    });
+    expect(scrollTo).not.toHaveBeenCalled();
+
+    // Once card 2 reports its real post-collapse Y, scroll to 100 + 200 + 120 = 420.
+    await act(async () => {
+      layout('revision-fila-2', 120);
+    });
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+    expect(scrollTo).toHaveBeenLastCalledWith({ y: 420, animated: true });
+  });
+
+  it('on a phone, tapping another collapsed card or "Siguiente producto" scrolls to the opened card post-collapse Y', async () => {
+    const repo = fakeRepo();
+    await revisarLeido(repo);
+    await aProductos();
+    await act(async () => {
+      layout('revision-etapa-productos', 100);
+      layout('revision-productos-filas', 200);
+      layout('revision-fila-1', 0);
+      layout('revision-fila-2', 850);
+      layout('revision-fila-3', 950);
+    });
+    await pulsarYa('revision-linea-1-abrir');
+    scrollTo.mockClear();
+
+    await pulsarYa('revision-linea-2-abrir');
+    await act(async () => {
+      layout('revision-fila-1', 0);
+    });
+    expect(scrollTo).not.toHaveBeenCalled();
+    await act(async () => {
+      layout('revision-fila-2', 110);
+    });
+    expect(scrollTo).toHaveBeenLastCalledWith({ y: 410, animated: true });
+
+    scrollTo.mockClear();
+    await pulsarYa('revision-linea-2-siguiente');
+    expect(desplegado('revision-linea-3-abrir')).toBe(true);
+    await act(async () => {
+      layout('revision-fila-2', 110);
+    });
+    expect(scrollTo).not.toHaveBeenCalled();
+    await act(async () => {
+      layout('revision-fila-3', 230);
+    });
+    expect(scrollTo).toHaveBeenLastCalledWith({ y: 530, animated: true });
+  });
+
   it('on an expanded screen the list and the detail scroll on their own, outside the page scroll', async () => {
     tamanoPantalla.mockReturnValue(TAMANO_AMPLIO);
     const repo = fakeRepo();
@@ -2242,6 +2289,8 @@ describe('post-E2E: scrolling', () => {
 describe('post-E2E: invoice-wide VAT and batch units for unresolved lines (S4)', () => {
   const forma = (lineas: RevisionContenido['lineas']) => lineas.map(l => ({ correcciones: l.correcciones, factorConversion: l.factorConversion, asociacion: l.asociacion }));
   const guardadas = (repo: Mocks) => (repo.guardarRevision.mock.calls[0][0] as GuardarRevisionInput).contenido.lineas;
+  const payloadSinIva = (cabecera: Record<string, unknown> = {}) => payload(cabecera, [linea(1, { tasaIva: null }), linea(2, { tasaIva: null }), linea(3, { tasaIva: null })]);
+  const revisionSinUnidades = () => savedRevision({}, c => ({ ...c, lineas: c.lineas.map(l => ({ ...l, factorConversion: null })) }));
 
   async function guardarDesdeProductos(): Promise<void> {
     await pulsarYa('revision-ir-compra');
@@ -2254,36 +2303,36 @@ describe('post-E2E: invoice-wide VAT and batch units for unresolved lines (S4)',
     await pulsarYa(`revision-iva-${n}-${tasa}`);
   }
 
-  it('applies the chosen VAT once for the invoice and the factor to every unresolved line, with the payload of the per-line chips', async () => {
+  it('applies the chosen VAT in one click for the invoice and the factor to legacy unresolved lines', async () => {
     const repoLote = fakeRepo();
-    const vista = await revisarLeido(repoLote);
+    const extSinIva = payloadSinIva();
+    repoLote.leerExtracciones.mockResolvedValue([extraccionRow({}, extSinIva)]);
+    repoLote.leerRevisiones.mockResolvedValue([savedRevision({}, () => {
+      const creada = crearRevisionDesdeExtraccion(extSinIva, EXT, newId);
+      if (!creada.ok) throw new Error('fixture');
+      return { ...creada.contenido, lineas: creada.contenido.lineas.map(l => ({ ...l, factorConversion: null })) };
+    })]);
+    const vista = await openView(repoLote);
     await aProductos();
     expect(textoDeId('revision-iva-factura-estado')).toBe('Falta en 3 productos.');
-    expect(aqui('revision-iva-factura-aplicar')).toBe(false);
     await pulsarYa('revision-iva-factura-16');
-    expect(textoDeId('revision-iva-factura-aplicar')).toBe('Aplicar 16 % a 3 productos sin IVA');
-    await pulsarYa('revision-iva-factura-aplicar');
     expect(textoDeId('revision-iva-factura-resumen')).toBe('IVA de la factura: 16 %');
     expect(aqui('revision-iva-factura-16')).toBe(false);
     expect(aqui('revision-lote-toggle')).toBe(false);
     expect(textoDeId('revision-lote')).toMatch(/Usar 1 unidad en los que faltan/);
     expect(textoDeId('revision-lote')).toMatch(/No cambia los productos que ya tienen unidades\./);
-    expect(aqui('revision-lote-factor-aplicar')).toBe(false);
+    expect(textoDeId('revision-lote-factor-uno')).toBe('Usar 1 unidad en 3 productos pendientes');
     await pulsarYa('revision-lote-factor-uno');
-    expect(textoDeId('revision-lote-factor-aplicar')).toBe('Usar 1 unidad en 3 productos pendientes');
-    await pulsarYa('revision-lote-factor-aplicar');
     expect(aqui('revision-lote')).toBe(false);
-    expect(aqui('revision-lote-toggle')).toBe(false);
     await guardarDesdeProductos();
     const lote = guardadas(repoLote);
     vista.unmount();
 
     const repoManual = fakeRepo();
-    await revisarLeido(repoManual);
+    await revisarLeido(repoManual, {}, extSinIva);
     await aProductos();
     for (const n of [1, 2, 3]) {
       await ivaManualEnLinea(n, '16');
-      await pulsarYa(`revision-factor-${n}-uno`);
     }
     await guardarDesdeProductos();
     expect(forma(lote)).toEqual(forma(guardadas(repoManual)));
@@ -2292,7 +2341,7 @@ describe('post-E2E: invoice-wide VAT and batch units for unresolved lines (S4)',
 
   it('has no per-product VAT question in an open product: it is answered once for the invoice', async () => {
     const repo = fakeRepo();
-    await revisarLeido(repo);
+    await revisarLeido(repo, {}, payloadSinIva());
     await aProductos();
     await pulsarYa('revision-linea-1-abrir');
     expect(aqui('revision-iva-1-16')).toBe(false);
@@ -2303,7 +2352,14 @@ describe('post-E2E: invoice-wide VAT and batch units for unresolved lines (S4)',
 
   it('never touches an explicit zero or a confirmed factor, and shows the invoice as mixed afterwards', async () => {
     const repo = fakeRepo();
-    await revisarLeido(repo);
+    const extSinIva = payloadSinIva();
+    repo.leerExtracciones.mockResolvedValue([extraccionRow({}, extSinIva)]);
+    repo.leerRevisiones.mockResolvedValue([savedRevision({}, () => {
+      const creada = crearRevisionDesdeExtraccion(extSinIva, EXT, newId);
+      if (!creada.ok) throw new Error('fixture');
+      return { ...creada.contenido, lineas: creada.contenido.lineas.map(l => ({ ...l, factorConversion: null })) };
+    })]);
+    await openView(repo);
     await aProductos();
     await ivaManualEnLinea(1, '0');
     await pulsarYa('revision-linea-2-abrir');
@@ -2316,9 +2372,8 @@ describe('post-E2E: invoice-wide VAT and batch units for unresolved lines (S4)',
     expect(textoDeId('revision-iva-factura-aviso')).toBe('Ya tienen otro IVA: 1 producto. No se cambian sin tu confirmación.');
     await pulsarYa('revision-iva-factura-aplicar');
     expect(textoDeId('revision-iva-factura-resumen')).toBe('IVA de la factura: mixto (0 %, 16 %)');
+    expect(textoDeId('revision-lote-factor-uno')).toBe('Usar 1 unidad en 2 productos pendientes');
     await pulsarYa('revision-lote-factor-uno');
-    expect(textoDeId('revision-lote-factor-aplicar')).toBe('Usar 1 unidad en 2 productos pendientes');
-    await pulsarYa('revision-lote-factor-aplicar');
     await guardarDesdeProductos();
     const lineas = guardadas(repo);
     expect(lineas.map(l => l.correcciones.tasaIva?.valor)).toEqual(['0', '16', '16']);
@@ -2329,7 +2384,7 @@ describe('post-E2E: invoice-wide VAT and batch units for unresolved lines (S4)',
 
   it('overwrites an exempt line only after the explicit replace-all confirmation', async () => {
     const repo = fakeRepo();
-    await revisarLeido(repo);
+    await revisarLeido(repo, {}, payloadSinIva());
     await aProductos();
     await ivaManualEnLinea(1, '0');
     await pulsarYa('revision-iva-factura-16');
@@ -2346,7 +2401,7 @@ describe('post-E2E: invoice-wide VAT and batch units for unresolved lines (S4)',
 
   it('rejects an invalid custom rate without changing any line, then applies a valid one', async () => {
     const repo = fakeRepo();
-    await revisarLeido(repo);
+    await revisarLeido(repo, {}, payloadSinIva());
     await aProductos();
     await pulsarYa('revision-iva-factura-otro');
     expect(screen.getByTestId('revision-iva-factura-aplicar').props.accessibilityState?.disabled).toBe(true);
@@ -2363,14 +2418,26 @@ describe('post-E2E: invoice-wide VAT and batch units for unresolved lines (S4)',
   it('cannot apply once the session no longer matches the invoice', async () => {
     const repo = fakeRepo();
     let uid: string | null = OWNER_A;
-    const vista = await revisarLeido(repo, { getSessionUid: () => uid });
+    const vista = await revisarLeido(repo, { getSessionUid: () => uid }, payloadSinIva());
     await aProductos();
-    await pulsarYa('revision-iva-factura-16');
+    await pulsarYa('revision-iva-factura-otro');
+    await escribirYa('revision-iva-factura-valor', '12');
     uid = OWNER_B;
     vista.rerenderUi(<FacturaRevisionView {...props(repo, { getSessionUid: () => uid })} />);
     await settle();
     const aplicar = screen.queryByTestId('revision-iva-factura-aplicar');
     expect(aplicar === null || aplicar.props.accessibilityState?.disabled === true).toBe(true);
+  });
+
+  it('shows legacy null units banner and clears it in one click', async () => {
+    const repo = fakeRepo();
+    repo.leerExtracciones.mockResolvedValue([extraccionRow()]);
+    repo.leerRevisiones.mockResolvedValue([revisionSinUnidades()]);
+    await openView(repo);
+    await aProductos();
+    expect(textoDeId('revision-lote-factor-uno')).toBe('Usar 1 unidad en 3 productos pendientes');
+    await pulsarYa('revision-lote-factor-uno');
+    expect(aqui('revision-lote')).toBe(false);
   });
 });
 
@@ -2409,8 +2476,6 @@ describe('invoice-wide percentage discount (S4)', () => {
     await pulsarYa('revision-descuento-factura-cambiar');
     await escribirYa('revision-descuento-factura-valor', '10');
     await pulsarYa('revision-descuento-factura-cancelar');
-    await pulsarYa('revision-iva-factura-16');
-    await pulsarYa('revision-iva-factura-aplicar');
     await guardar();
     expect(guardada(repo).cabecera.correcciones).toEqual({});
   });
@@ -2467,6 +2532,7 @@ describe('invoice-wide percentage discount (S4)', () => {
 
 describe('compact invoice settings once answered (V1)', () => {
   const guardada = (repo: Mocks) => (repo.guardarRevision.mock.calls[0][0] as GuardarRevisionInput).contenido;
+  const payloadSinIva = (cabecera: Record<string, unknown> = {}) => payload(cabecera, [linea(1, { tasaIva: null }), linea(2, { tasaIva: null }), linea(3, { tasaIva: null })]);
 
   async function responderDocumento(): Promise<void> {
     await pulsarYa('revision-tipo-factura');
@@ -2475,12 +2541,6 @@ describe('compact invoice settings once answered (V1)', () => {
 
   async function responderIva(): Promise<void> {
     await pulsarYa('revision-iva-factura-16');
-    await pulsarYa('revision-iva-factura-aplicar');
-  }
-
-  async function responderUnidades(): Promise<void> {
-    await pulsarYa('revision-lote-factor-uno');
-    await pulsarYa('revision-lote-factor-aplicar');
   }
 
   async function responderDescuento(texto: string): Promise<void> {
@@ -2491,11 +2551,10 @@ describe('compact invoice settings once answered (V1)', () => {
 
   it('collapses answered document type, VAT and discount into one summary with a single Cambiar, saving the same edits', async () => {
     const repo = fakeRepo();
-    await revisarLeido(repo);
+    await revisarLeido(repo, {}, payloadSinIva());
     await aProductos();
     await responderDocumento();
     await responderDescuento('20+5');
-    await responderUnidades();
     expect(aqui('revision-ajustes-resumen-documento')).toBe(false);
     await responderIva();
     expect(textoDeId('revision-ajustes-resumen-documento')).toBe('Factura · precios sin IVA');
@@ -2530,8 +2589,6 @@ describe('compact invoice settings once answered (V1)', () => {
     await revisarLeido(repo);
     await aProductos();
     await responderDocumento();
-    await responderUnidades();
-    await responderIva();
     await pulsarYa('revision-ajustes-cambiar');
     await pulsarYa('revision-ajustes-listo');
     await pulsarYa('revision-ir-compra');
@@ -2547,14 +2604,12 @@ describe('compact invoice settings once answered (V1)', () => {
     await pulsarYa('revision-linea-1-abrir');
     await pulsarYa('revision-linea-1-mas');
     await pulsarYa('revision-iva-1-0');
-    await responderUnidades();
-    await responderIva();
     expect(textoDeId('revision-ajustes-resumen-valores')).toBe('IVA mixto (0 %, 16 %) · Descuento ya incluido en los precios');
   });
 
   it('keeps unresolved VAT visible and actionable: the summary never hides required work', async () => {
     const repo = fakeRepo();
-    await revisarLeido(repo);
+    await revisarLeido(repo, {}, payloadSinIva());
     await aProductos();
     await responderDocumento();
     await responderDescuento('10');
@@ -2568,7 +2623,6 @@ describe('compact invoice settings once answered (V1)', () => {
     await revisarLeido(repo, {}, payload({ descuentos: [{ orden: 1, porcentaje: null, monto: '3.00', alcance: 'global', incluidoEnPrecio: false }] }));
     await aProductos();
     await responderDocumento();
-    await responderIva();
     expect(aqui('revision-ajustes-resumen-valores')).toBe(false);
     expect(textoDeId('revision-descuento-factura-aviso')).toMatch(/no es solo un porcentaje/);
   });
@@ -2661,7 +2715,7 @@ describe('existing product price and inventory search (S6/S7)', () => {
     const repo = fakeRepo();
     await startRevision(repo);
     await pressId('revision-linea-1-candidato-00123');
-    await typeId('revision-linea-1-pvp-valor', '12,5');
+    await typeId('revision-linea-1-pvp-valor', '12a');
     expect(textOf('revision-pvp-pendiente')).toMatch(/Corrige el precio de venta del producto 1/);
     await buscarEnInventario(1, 'SKU-2');
     // Picking a row applies nothing yet: the old product stays, while the field already shows the picked product's price.
@@ -2851,24 +2905,26 @@ describe('post-E2E: read header and document access', () => {
 });
 
  describe('deliberate initial search', () => {
-  it('uses product names and explicit units in the primary review controls', async () => {
+  it('uses product names, Step 2 Save, invoice barcode shortcut and green availability notice', async () => {
     const repo = fakeRepo({ buscarCandidatos: jest.fn(async () => ({ productos: [], parcial: true })) });
     await startRevision(repo);
     expect(textOf('revision-catalogo-parcial')).toBe('No se pudo revisar todo el inventario. Si no ves el producto, búscalo por su código; márcalo como nuevo solo si confirmas que no existe.');
     expect(screen.queryByTestId('revision-lote-toggle')).toBeNull();
-    expect(screen.getByTestId('revision-lote')).toBeTruthy();
-    expect(textOf('revision-lote-factor-uno')).toBe('1 unidad');
-    await pressId('revision-lote-factor-uno');
-    expect(textOf('revision-lote-factor-aplicar')).toBe('Usar 1 unidad en 3 productos pendientes');
-    await pressId('revision-iva-factura-otro');
-    expect(byId('revision-iva-factura-valor').props.accessibilityLabel).toBe('IVA % de la factura');
     expect(byId('revision-agregar-descripcion').props.accessibilityLabel).toBe('Descripción del producto que falta');
-    expect(byId('revision-agregar-motivo').props.accessibilityLabel).toBe('Motivo para agregar este producto');
+    expect(byId('revision-agregar-motivo').props.accessibilityLabel).toBe('Motivo para agregar este producto (opcional)');
     expect(textOf('revision-agregar-manual')).toBe('Agregar producto que falta');
-    await typeId('revision-linea-3-pvp-valor', '12,5');
+    await pressId('revision-linea-3-nuevo-aplicar');
+    expect(textOf('revision-linea-3-barras-usar-factura')).toBe('Usar código de factura (AB-9)');
+    await pressId('revision-linea-3-barras-usar-factura');
+    expect(textOf('revision-linea-3-barras-escaneado')).toBe('AB-9');
+    expect(textOf('revision-linea-3-barras-verificacion')).toBe('Código disponible (sin coincidencias en el inventario).');
+    expect(StyleSheet.flatten(screen.getByTestId('revision-linea-3-barras-verificacion').props.style).color).toBe(elSerrucho.colors.success);
+    await pressId('revision-guardar-productos');
+    expect(repo.guardarRevision).toHaveBeenCalledTimes(1);
+    await typeId('revision-linea-3-pvp-valor', '12a');
     expect(textOf('revision-pvp-pendiente')).toMatch(/Corrige el precio de venta del producto 3 .*antes de guardar o confirmar\./);
     expect(byId('revision-ir-linea-1').props.accessibilityHint).toContain('Falta elegir el producto del inventario.');
-    expect(repo.guardarRevision).not.toHaveBeenCalled();
+    expect(repo.guardarRevision).toHaveBeenCalledTimes(1);
   });
 
   it.each(['document', 'version', 'session', 'reload'] as const)('does not load a read after its originating %s changes', async change => {
@@ -2956,12 +3012,13 @@ describe('post-E2E: read header and document access', () => {
 });
 
 describe('visual correction layout, legibility and neutral hierarchy', () => {
-  it('renders compact horizontal Productos toolbar, inline answered summary and collapsed batch toggle', async () => {
+  it('renders compact horizontal Productos toolbar, inline answered summary and 1-click legacy batch', async () => {
     const repo = fakeRepo();
     repo.leerExtracciones.mockResolvedValue([extraccionRow()]);
     repo.leerRevisiones.mockResolvedValue([savedRevision({}, contenido => ({
       ...contenido,
       cabecera: { ...contenido.cabecera, tipoDocumento: 'factura', precioIncluyeIva: false },
+      lineas: contenido.lineas.map(l => ({ ...l, factorConversion: null })),
     }))]);
     await openView(repo, { etapa: 'productos', onVerDocumento: jest.fn() });
 
@@ -2976,20 +3033,20 @@ describe('visual correction layout, legibility and neutral hierarchy', () => {
     expect(StyleSheet.flatten(unidad.props.style).minHeight).toBeGreaterThanOrEqual(44);
   });
 
-  it('keeps disabled Confirmar revisión legible without opacity dimming while preserving disabled behavior', async () => {
+  it('keeps disabled Crear borrador de compra legible without opacity dimming while preserving disabled behavior', async () => {
     const repo = fakeRepo();
     await revisarLeido(repo);
     await aCompra();
     await pulsarYa('revision-guardar');
 
-    const aprobar = screen.getByTestId('revision-aprobar');
-    const style = StyleSheet.flatten(aprobar.props.style);
-    const labelStyle = StyleSheet.flatten(within(aprobar).getByText('Confirmar revisión').props.style);
+    const preparar = screen.getByTestId('revision-materializar');
+    const style = StyleSheet.flatten(preparar.props.style);
+    const labelStyle = StyleSheet.flatten(within(preparar).getByText('Crear borrador de compra').props.style);
 
-    expect(aprobar.props.accessibilityState).toMatchObject({ disabled: true });
+    expect(preparar.props.accessibilityState).toMatchObject({ disabled: true });
     expect(style.opacity).toBe(1);
     expect(labelStyle.color).toBe(elSerrucho.colors.textMuted);
-    await pulsarYa('revision-aprobar');
+    await pulsarYa('revision-materializar');
     expect(repo.aprobarRevision).not.toHaveBeenCalled();
   });
 
@@ -3052,7 +3109,7 @@ describe('redesign: Productos status and invoice data card', () => {
     expect(screen.getAllByTestId('revision-ajustes-factura')).toHaveLength(1);
     const abierta = within(screen.getByTestId('revision-ajustes-factura'));
     expect(abierta.getByText('Datos de la factura')).toBeTruthy();
-    for (const id of ['revision-tipo-factura', 'revision-decision-precioIncluyeIva-si', 'revision-iva-factura-16', 'revision-lote-factor-uno', 'revision-descuento-factura-cambiar']) {
+    for (const id of ['revision-tipo-factura', 'revision-decision-precioIncluyeIva-si', 'revision-descuento-factura-cambiar']) {
       expect(abierta.getByTestId(id)).toBeTruthy();
     }
 
@@ -3061,10 +3118,7 @@ describe('redesign: Productos status and invoice data card', () => {
     await pulsarYa('revision-descuento-factura-cambiar');
     await escribirYa('revision-descuento-factura-valor', '10');
     await pulsarYa('revision-descuento-factura-aplicar');
-    await pulsarYa('revision-lote-factor-uno');
-    await pulsarYa('revision-lote-factor-aplicar');
-    await pulsarYa('revision-iva-factura-16');
-    await pulsarYa('revision-iva-factura-aplicar');
+    if (screen.queryByText('Listo')) await pulsarYa('revision-ajustes-listo');
 
     const resumen = within(screen.getByTestId('revision-ajustes-factura'));
     expect(resumen.queryByText('Datos de la factura')).toBeNull();
@@ -3082,9 +3136,8 @@ describe('redesign: Compra pending list', () => {
     await aCompra();
     for (const n of [1, 2, 3]) {
       const fila = screen.getByTestId(`revision-ir-linea-${n}`);
-      expect(textoDe(fila)).toContain(`Producto ${n} · producto, IVA, unidades`);
+      expect(textoDe(fila)).toContain(`Producto ${n} · producto`);
       expect(fila.props.accessibilityHint).toContain('Falta elegir el producto del inventario.');
-      expect(fila.props.accessibilityHint).toContain('Falta la tasa de IVA.');
       expect(screen.getAllByTestId(`revision-ir-linea-${n}`)).toHaveLength(1);
     }
     expect(screen.queryAllByText(/^• /)).toHaveLength(0);

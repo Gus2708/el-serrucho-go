@@ -110,6 +110,9 @@ const escaneado = (n: number) => (c: RevisionContenido): Edicion => ({ tipo: 'co
 const precio = (n: number) => (c: RevisionContenido): Edicion => ({ tipo: 'precio_venta', lineaId: c.lineas[n].lineaId, valor: '18' });
 const usarImpreso = (n: number) => (c: RevisionContenido): Edicion => ({ tipo: 'codigo_barras', lineaId: c.lineas[n].lineaId, usarCodigoFactura: true });
 
+const sinIva = (n: number) => (c: RevisionContenido): Edicion => ({ tipo: 'linea_escalar', lineaId: c.lineas[n].lineaId, campo: 'tasaIva', valor: null, motivo: 'Sin IVA en lectura' });
+const sinFactor = (n: number) => (c: RevisionContenido): Edicion => ({ tipo: 'factor_conversion', lineaId: c.lineas[n].lineaId, valor: null });
+
 function estadoDe(contenido: RevisionContenido, n: number, barras: Record<string, EstadoCodigoBarras> = {}, verificacion?: VerificacionCodigo): EstadoLinea {
   const calculo = calcularRevision({ extraccion: EXT, contenido, estadosCodigoBarras: barras });
   return estadoLinea(contenido.lineas[n], calculo, verificacion);
@@ -120,22 +123,22 @@ describe('estadoLinea: what the person must do next on one line', () => {
     expect(estadoDe(contenidoInicial(), 0)).toBe('elegir_producto');
   });
 
-  it('asks for the VAT rate once the product is chosen, because VAT is never inferred', () => {
-    expect(estadoDe(conEdiciones(confirmar(0)), 0)).toBe('falta_iva');
+  it('asks for the VAT rate when VAT is missing, once the product is chosen', () => {
+    expect(estadoDe(conEdiciones(confirmar(0), sinIva(0)), 0)).toBe('falta_iva');
   });
 
-  it('asks for the units factor after the VAT rate', () => {
-    expect(estadoDe(conEdiciones(confirmar(0), iva(0)), 0)).toBe('faltan_unidades');
+  it('asks for the units factor when factor is explicitly null, after the VAT rate', () => {
+    expect(estadoDe(conEdiciones(confirmar(0), iva(0), sinFactor(0)), 0)).toBe('faltan_unidades');
   });
 
-  it('is ready with product, VAT and factor, even while document-level confirmations are still missing', () => {
-    expect(estadoDe(conEdiciones(confirmar(0), iva(0), factor(0), precio(0)), 0)).toBe('listo');
+  it('is ready with product, extracted VAT and default factor, even while document-level confirmations are still missing', () => {
+    expect(estadoDe(conEdiciones(confirmar(0), precio(0)), 0)).toBe('listo');
   });
 
   it('keeps a new product pending until a physical code is captured, after VAT and factor', () => {
-    expect(estadoDe(conEdiciones(nuevo(0)), 0)).toBe('falta_iva');
-    expect(estadoDe(conEdiciones(nuevo(0), iva(0), factor(0)), 0)).toBe('falta_codigo');
-    expect(estadoDe(conEdiciones(nuevo(0), iva(0), factor(0), escaneado(0)), 0, {}, { tipo: 'sin_coincidencias' })).toBe('listo');
+    expect(estadoDe(conEdiciones(nuevo(0), sinIva(0)), 0)).toBe('falta_iva');
+    expect(estadoDe(conEdiciones(nuevo(0)), 0)).toBe('falta_codigo');
+    expect(estadoDe(conEdiciones(nuevo(0), escaneado(0)), 0, {}, { tipo: 'sin_coincidencias' })).toBe('listo');
   });
 
   describe('a captured code is only ready after a complete, clean lookup', () => {
@@ -163,7 +166,7 @@ describe('estadoLinea: what the person must do next on one line', () => {
     });
 
     it('still reports the VAT and units gaps before the lookup', () => {
-      expect(estadoDe(conEdiciones(nuevo(0), escaneado(0)), 0, {}, { tipo: 'colision', skus: ['4411'] })).toBe('falta_iva');
+      expect(estadoDe(conEdiciones(nuevo(0), sinIva(0), escaneado(0)), 0, {}, { tipo: 'colision', skus: ['4411'] })).toBe('falta_iva');
     });
   });
 
@@ -297,15 +300,19 @@ describe('accionPrincipal: one primary action per state, with the reason when it
   describe('compra', () => {
     const compra = (over: Partial<SituacionRevision>): SituacionRevision => con({ etapa: 'compra', hayContenido: true, ...over });
 
-    it('saves first when there are unsaved changes', () => {
+    it('saves first when there are unsaved changes and blockers remain', () => {
       expect(accionPrincipal(compra({ sucio: true, puedeGuardar: true }))).toEqual({ id: 'guardar', etiqueta: 'Guardar cambios', deshabilitada: false, razon: null });
     });
 
-    it('explains an invalid selling price that blocks saving', () => {
+    it('prepares the purchase draft directly when dirty but free of blockers', () => {
+      expect(accionPrincipal(compra({ sucio: true, puedeGuardar: true, sinBloqueos: true }))).toEqual({ id: 'preparar', etiqueta: 'Crear borrador de compra', deshabilitada: false, razon: null });
+    });
+
+    it('explains an invalid selling price that blocks saving or preparing', () => {
       expect(accionPrincipal(compra({ sucio: true, puedeGuardar: true, hayBorradorPrecio: true }))).toMatchObject({
         id: 'guardar',
         deshabilitada: true,
-        razon: 'Corrige o borra el precio de venta no válido para guardar.',
+        razon: 'Corrige o borra el precio de venta no válido para continuar.',
       });
     });
 
@@ -317,42 +324,42 @@ describe('accionPrincipal: one primary action per state, with the reason when it
       });
     });
 
-    it('waits for the selling price of existing products before confirming or preparing the draft (S6)', () => {
+    it('waits for the selling price of existing products before preparing the draft (S6)', () => {
       const razon = 'Falta el precio de venta de 2 productos existentes: usa el precio actual o escribe uno.';
-      expect(accionPrincipal(compra({ puedeAprobar: true, sinBloqueos: true, preciosPendientes: 2 }))).toEqual({ id: 'aprobar', etiqueta: 'Confirmar revisión', deshabilitada: true, razon });
+      expect(accionPrincipal(compra({ puedeAprobar: true, sinBloqueos: true, preciosPendientes: 2 }))).toEqual({ id: 'preparar', etiqueta: 'Crear borrador de compra', deshabilitada: true, razon });
       expect(accionPrincipal(compra({ aprobada: true, puedeMaterializar: true, preciosPendientes: 1 }))).toEqual({
         id: 'preparar', etiqueta: 'Crear borrador de compra', deshabilitada: true, razon: 'Falta el precio de venta de 1 producto existente: usa el precio actual o escribe uno.',
       });
-      // Saving is never blocked by it: adopting a price is itself an edit that must be saved.
+      // Saving is never blocked by it when incomplete: adopting a price is itself an edit that can be saved.
       expect(accionPrincipal(compra({ sucio: true, puedeGuardar: true, preciosPendientes: 2 }))).toMatchObject({ id: 'guardar', deshabilitada: false });
     });
 
-    it('approves the saved review when it has no blockers', () => {
-      expect(accionPrincipal(compra({ puedeAprobar: true, sinBloqueos: true }))).toEqual({ id: 'aprobar', etiqueta: 'Confirmar revisión', deshabilitada: false, razon: null });
+    it('prepares the saved review directly when it has no blockers', () => {
+      expect(accionPrincipal(compra({ puedeAprobar: true, sinBloqueos: true }))).toEqual({ id: 'preparar', etiqueta: 'Crear borrador de compra', deshabilitada: false, razon: null });
     });
 
-    it('never approves while an invalid selling price is still typed, even when the saved review could be approved', () => {
+    it('never prepares while an invalid selling price is still typed, even when the saved review has no blockers', () => {
       expect(accionPrincipal(compra({ puedeAprobar: true, sinBloqueos: true, hayBorradorPrecio: true }))).toEqual({
-        id: 'aprobar',
-        etiqueta: 'Confirmar revisión',
+        id: 'preparar',
+        etiqueta: 'Crear borrador de compra',
         deshabilitada: true,
-        razon: 'Corrige o borra el precio de venta no válido para confirmar.',
+        razon: 'Corrige o borra el precio de venta no válido para continuar.',
       });
     });
 
-    it('says the blockers must be resolved before approving', () => {
+    it('says the blockers must be resolved before preparing', () => {
       expect(accionPrincipal(compra({ sinBloqueos: false }))).toMatchObject({
-        id: 'aprobar',
+        id: 'preparar',
         deshabilitada: true,
-        razon: 'Completa los datos que faltan para confirmar.',
+        razon: 'Completa los datos que faltan para crear la compra.',
       });
     });
 
-    it('says the manual invoice changes must be saved before approving', () => {
+    it('says the manual invoice changes must be saved before preparing', () => {
       expect(accionPrincipal(compra({ sinBloqueos: true, editorDirty: true }))).toMatchObject({
-        id: 'aprobar',
+        id: 'preparar',
         deshabilitada: true,
-        razon: 'Guarda los cambios de la factura antes de confirmar.',
+        razon: 'Guarda los cambios de la factura antes de preparar la compra.',
       });
     });
 
@@ -451,7 +458,7 @@ describe('batch targets and edits', () => {
   });
 
   it('a batch over the unresolved lines leaves an explicit zero and an explicit factor untouched', () => {
-    const corregida = conEdiciones(c => edicionIvaManual(c.lineas[0].lineaId, '0'), c => ({ tipo: 'factor_conversion', lineaId: c.lineas[1].lineaId, valor: '2' }));
+    const corregida = conEdiciones(c => edicionIvaManual(c.lineas[0].lineaId, '0'), sinIva(1), sinFactor(0), c => ({ tipo: 'factor_conversion', lineaId: c.lineas[1].lineaId, valor: '2' }));
     const calculo = calcularRevision({ extraccion: EXT, contenido: corregida, estadosCodigoBarras: {} });
     const [primera, segunda] = corregida.lineas.map(l => l.lineaId);
     expect(lineasConBloqueo(calculo.bloqueos, 'iva_tasa_desconocida', [primera, segunda])).toEqual([segunda]);
@@ -471,25 +478,37 @@ describe('batch targets and edits', () => {
 });
 
 describe('invoice-wide VAT (S4): one answer for the invoice, written through the per-line field', () => {
-  const lineasDe = (contenido: RevisionContenido) => resolverFactura(EXT, contenido).lineas;
+  const extSinIva = extraccion([linea(1, { tasaIva: null }), linea(2, { cantidad: null, tasaIva: null })]);
+  const lineasDe = (contenido: RevisionContenido, ext = EXT) => resolverFactura(ext, contenido).lineas;
   const ivaDe = (n: number, tasa: string) => (c: RevisionContenido): Edicion => edicionIvaManual(c.lineas[n].lineaId, tasa);
+  const sinIvaBase = () => {
+    const creada = crearRevisionDesdeExtraccion(extSinIva, EXTRACCION_ID, ids());
+    if (!creada.ok) throw new Error('fixture');
+    return creada.contenido;
+  };
+  const conEdicionesSinIva = (...ediciones: Array<(contenido: RevisionContenido) => Edicion>) =>
+    ediciones.reduce((actual, hacer) => {
+      const resultado = aplicarEdicion(actual, extSinIva, hacer(actual), ids());
+      if (!resultado.ok) throw new Error('edit failed');
+      return resultado.contenido;
+    }, sinIvaBase());
 
-  it('reads unknown, uniform and mixed states from the explicit per-line decisions only', () => {
-    // The extraction prints 16 on both lines, but a printed rate is never a decision.
-    expect(estadoIvaFactura(lineasDe(contenidoInicial()))).toEqual({ total: 2, faltan: 2, tasas: [] });
-    expect(estadoIvaFactura(lineasDe(conEdiciones(ivaDe(0, '16'), ivaDe(1, '16.0'))))).toEqual({ total: 2, faltan: 0, tasas: ['16'] });
-    expect(estadoIvaFactura(lineasDe(conEdiciones(ivaDe(1, '16'), ivaDe(0, '0'))))).toEqual({ total: 2, faltan: 0, tasas: ['0', '16'] });
-    expect(estadoIvaFactura(lineasDe(conEdiciones(ivaDe(0, '0'))))).toEqual({ total: 2, faltan: 1, tasas: ['0'] });
+  it('reads unknown, uniform and mixed states including extracted VAT rates', () => {
+    expect(estadoIvaFactura(lineasDe(contenidoInicial()))).toEqual({ total: 2, faltan: 0, tasas: ['16'] });
+    expect(estadoIvaFactura(lineasDe(sinIvaBase(), extSinIva))).toEqual({ total: 2, faltan: 2, tasas: [] });
+    expect(estadoIvaFactura(lineasDe(conEdicionesSinIva(ivaDe(0, '16'), ivaDe(1, '16.0')), extSinIva))).toEqual({ total: 2, faltan: 0, tasas: ['16'] });
+    expect(estadoIvaFactura(lineasDe(conEdicionesSinIva(ivaDe(1, '16'), ivaDe(0, '0')), extSinIva))).toEqual({ total: 2, faltan: 0, tasas: ['0', '16'] });
+    expect(estadoIvaFactura(lineasDe(conEdicionesSinIva(ivaDe(0, '0')), extSinIva))).toEqual({ total: 2, faltan: 1, tasas: ['0'] });
   });
 
   it('fills only the lines without VAT unless an overwrite was explicitly chosen, with the manual-path payload', () => {
-    const mixta = conEdiciones(ivaDe(0, '0'));
-    const lineas = lineasDe(mixta);
+    const mixta = conEdicionesSinIva(ivaDe(0, '0'));
+    const lineas = lineasDe(mixta, extSinIva);
     expect(edicionesIvaFactura(lineas, '16', 'faltan')).toEqual([edicionIvaManual(mixta.lineas[1].lineaId, '16')]);
     expect(edicionesIvaFactura(lineas, '16', 'todas')).toEqual([edicionIvaManual(mixta.lineas[0].lineaId, '16'), edicionIvaManual(mixta.lineas[1].lineaId, '16')]);
     // A line already at the chosen rate is left alone, so its saved motive never changes.
     expect(edicionesIvaFactura(lineas, '0', 'todas')).toEqual([edicionIvaManual(mixta.lineas[1].lineaId, '0')]);
-    expect(edicionesIvaFactura(lineasDe(conEdiciones(ivaDe(0, '16'), ivaDe(1, '16'))), '16.00', 'todas')).toEqual([]);
+    expect(edicionesIvaFactura(lineasDe(conEdicionesSinIva(ivaDe(0, '16'), ivaDe(1, '16')), extSinIva), '16.00', 'todas')).toEqual([]);
   });
 });
 

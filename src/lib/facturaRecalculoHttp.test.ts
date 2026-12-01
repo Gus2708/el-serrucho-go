@@ -245,11 +245,11 @@ describe('supplier invoice recalculation endpoint', () => {
   });
 
   it.each([
-    [null, null],
-    ['0', { base: '10.00', iva: '0.00', total: '10.00' }],
-    ['8', { base: '10.00', iva: '0.80', total: '10.80' }],
-    ['16', { base: '10.00', iva: '1.60', total: '11.60' }],
-  ])('recalculates stored manual VAT %s rather than detected VAT', async (rate, totals) => {
+    [null, { base: '10.00', iva: '1.60', total: '11.60' }, false],
+    ['0', { base: '10.00', iva: '0.00', total: '10.00' }, false],
+    ['8', { base: '10.00', iva: '0.80', total: '10.80' }, false],
+    ['16', { base: '10.00', iva: '1.60', total: '11.60' }, false],
+  ])('recalculates stored manual VAT %s or extracted VAT fallback', async (rate, totals, expectedUnknownVat) => {
     const content = createApprovedManualContent();
     const corrections = { ...content.lineas[0].correcciones };
     if (rate === null) delete corrections.tasaIva;
@@ -275,7 +275,7 @@ describe('supplier invoice recalculation endpoint', () => {
     const body = await response.json();
     expect(response.status).toBe(200);
     expect(body.calculo.totales).toEqual(totals);
-    expect(body.calculo.bloqueos.some((b: { codigo: string }) => b.codigo === 'iva_tasa_desconocida')).toBe(rate === null);
+    expect(body.calculo.bloqueos.some((b: { codigo: string }) => b.codigo === 'iva_tasa_desconocida')).toBe(expectedUnknownVat);
     expect(body.permisoImportacion).toBe(false);
     expect(JSON.stringify(source)).toBe(before);
   });

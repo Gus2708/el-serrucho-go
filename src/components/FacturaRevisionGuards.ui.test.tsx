@@ -253,7 +253,7 @@ function rutaDe(id: string): Ruta {
     if (tipo === 'linea') {
       if (CAMPOS_LINEA_CORREGIBLES.test(resto)) despliegues.push(`${base}-corregir`);
       else if (resto.startsWith('tasaIva-')) despliegues.push(`${base}-mas`, `revision-iva-${n}-otro`);
-      else if (resto.startsWith('factor-')) despliegues.push(`revision-factor-${n}-otro`);
+      else if (resto.startsWith('factor-')) despliegues.push(`revision-factor-${n}-cambiar`, `revision-factor-${n}-otro`);
       else if (resto.startsWith('manual-')) despliegues.push(`${base}-cambiar-producto`, `${base}-manual-abrir`);
       else if (resto.startsWith('nuevo-')) despliegues.push(`${base}-cambiar-producto`, `${base}-nuevo-abrir`);
       else if (/^(candidato|tarjeta)-/.test(resto)) despliegues.push(`${base}-cambiar-producto`, `${base}-ver-otras`);
@@ -268,6 +268,7 @@ function rutaDe(id: string): Ruta {
     return { etapa: 'leer', despliegues: ['revision-cab-detalles', ...(CAMPOS_CABECERA_EXTRA.includes(campo) ? ['revision-cab-mas'] : []), `revision-cab-${campo}-corregir`] };
   }
   if (/^revision-agregar-/.test(id)) return { etapa: 'productos', despliegues: ['revision-agregar-abrir'] };
+  if (id === 'revision-guardar-productos') return { etapa: 'productos', despliegues: [] };
   if (/^revision-(extraer|iniciar-.*|aplicar-.*|reemplazo-motivo|cabecera-.*)$/.test(id)) return { etapa: 'leer', despliegues: ['revision-detalles-tecnicos'] };
   // Answered invoice settings collapse into one summary: its Cambiar reopens the existing controls.
   if (/^revision-(tipo-.*|decision-precioIncluyeIva-.*)$/.test(id)) return { etapa: 'productos', despliegues: ['revision-ajustes-cambiar', 'revision-preguntas-cambiar'] };
@@ -844,13 +845,14 @@ describe('B4 assisted add-line action', () => {
     if (motivo) await typeId('revision-agregar-motivo', motivo);
   };
 
-  it('offers an accessible add-line action that needs an explicit motive', async () => {
+  it('offers an accessible add-line action that requires description and allows optional motive', async () => {
     const repo = fakeRepo();
     await startRevision(repo);
     irAEtapa('productos');
     expect(screen.queryByRole('button', { name: /agregar.*producto|agregar.*rengl[oó]n|a[nñ]adir.*rengl[oó]n|agregar.*l[ií]nea/i })).not.toBeNull();
-    await fill('');
     expect(isDisabled('revision-agregar-manual')).toBe(true);
+    await fill('');
+    expect(isDisabled('revision-agregar-manual')).toBe(false);
     await typeId('revision-agregar-motivo', 'OCR skipped this printed line');
     expect(isDisabled('revision-agregar-manual')).toBe(false);
   });
@@ -890,7 +892,7 @@ describe('B4 assisted add-line action', () => {
     expect(textOf('revision-totales')).toContain('$29.45');
 
     await typeId('revision-motivo-guardado', 'Review with the omitted line');
-    await pressId('revision-guardar');
+    await pressId('revision-guardar-productos');
     expect(saved).toHaveLength(1);
     const lineas = saved[0].contenido.lineas;
     expect(lineas).toHaveLength(4);
