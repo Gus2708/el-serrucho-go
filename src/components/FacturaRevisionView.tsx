@@ -959,9 +959,14 @@ export default function FacturaRevisionView(props: FacturaRevisionViewProps): Re
   }
 
   function renderControlesProductos(): React.JSX.Element {
+    const buscandoCoincidencias =
+      contenido !== null && control.candidatosDe !== contenido.extraccion_id && !control.catalogoParcial;
     return (
       <View style={styles.etapa}>
         {control.catalogoParcial ? <Texto testID="revision-catalogo-parcial" small tone="warning">{AVISO_CATALOGO_PARCIAL}</Texto> : null}
+        {buscandoCoincidencias ? (
+          <FacturaProductosSkeleton count={2} label="Buscando coincidencias en inventario…" testID="revision-skeleton-matching" />
+        ) : null}
         <Segmentado
           accessibilityLabel="Filtrar productos"
           seleccionado={filtro}
@@ -1033,9 +1038,6 @@ export default function FacturaRevisionView(props: FacturaRevisionViewProps): Re
           <ScrollView testID="revision-productos-lista" style={styles.panelLista} contentContainerStyle={styles.contenidoPanel} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
             <FacturaRevisionCabecera key={facturaId} efectiva={efectiva!} decisiones={decisiones} tipoDocumento={contenido?.cabecera.tipoDocumento ?? null} calculo={calculo!} onEditar={control.editar} ajustes={ajustesFactura} />
             {renderControlesProductos()}
-            {contenido !== null && control.candidatosDe !== contenido.extraccion_id && !control.catalogoParcial ? (
-              <FacturaProductosSkeleton count={2} label="Buscando coincidencias en inventario…" testID="revision-skeleton-matching" />
-            ) : null}
             {lineasVisibles(lineas).map(({ linea, index }) => renderLinea(linea, index, 'fila'))}
             {renderAgregar()}
             {renderDetallesLeer()}
