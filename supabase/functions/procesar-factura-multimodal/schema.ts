@@ -162,7 +162,7 @@ export const EXTRACTION_JSON_SCHEMA = {
           },
           precioUnitario: {
             type: ['string', 'null'],
-            description: 'Precio unitario como texto decimal exacto',
+            description: 'Precio o costo unitario del renglón (columnas "Precio", "P. Unit", "P/U", "Precio Unit.", "Costo", "Valor Unit.", "Precio USD", etc.) como texto decimal exacto. En facturas de proveedor, "Precio" es el costo unitario del producto; nunca lo dejes en null si la columna existe ni lo pongas en total.',
           },
           descuentos: {
             type: 'array',
@@ -202,7 +202,7 @@ export const EXTRACTION_JSON_SCHEMA = {
           },
           total: {
             type: ['string', 'null'],
-            description: 'Importe total de la línea como texto decimal exacto',
+            description: 'Importe total de la línea solo si existe una columna separada de total/importe/subtotal por renglón; si solo hay columna "Precio", dejar total en null.',
           },
           incertidumbre: {
             type: ['object', 'null'],

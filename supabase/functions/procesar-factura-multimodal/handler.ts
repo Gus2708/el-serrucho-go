@@ -413,6 +413,68 @@ export async function handleFacturaExtractionRequest(
     });
   }
 
+function sanitizeDecimalString(val: unknown, maxScale: number): unknown {
+  if (val === null || val === undefined || typeof val !== 'string') return val;
+  // Preserve already-valid canonical decimal strings verbatim (e.g. "100.0000").
+  const alreadyValid = /^(\d+)(?:\.(\d+))?$/.exec(val);
+  if (alreadyValid && (alreadyValid[2]?.replace(/0+$/, '').length ?? 0) <= maxScale) {
+    return val;
+  }
+  let text = val.trim();
+  if (text === '' || /^[-–—]+$/.test(text) || /^(n\/a|na|null|none|s\/n)$/i.test(text)) {
+    return null;
+  }
+  text = text
+    .replace(/^(?:usd|us\$|ves|bs\.?|eur|\$|€)\s*/i, '')
+    .replace(/\s*(?:usd|us\$|ves|bs\.?|eur|\$|€|%)$/i, '')
+    .replace(/^[+-]\s*/, '')
+    .replace(/\s+/g, '');
+
+  const hasComma = text.includes(',');
+  const hasDot = text.includes('.');
+  if (hasComma && hasDot) {
+    if (text.lastIndexOf(',') > text.lastIndexOf('.')) {
+      text = text.replace(/\./g, '').replace(',', '.');
+    } else {
+      text = text.replace(/,/g, '');
+    }
+  } else if (hasComma) {
+    const commas = text.match(/,/g)?.length ?? 0;
+    text = commas > 1 ? text.replace(/,/g, '') : text.replace(',', '.');
+  } else if (hasDot) {
+    const dots = text.match(/\./g)?.length ?? 0;
+    if (dots > 1) text = text.replace(/\./g, '');
+  }
+
+  const m = /^(\d+)(?:\.(\d+))?$/.exec(text);
+  if (!m) return val;
+  const intPart = m[1];
+  let fracPart = (m[2] ?? '').replace(/0+$/, '');
+  if (fracPart.length > maxScale) {
+    const rounded = Number(`${intPart}.${fracPart}`);
+    if (Number.isFinite(rounded)) {
+      const fixed = rounded.toFixed(maxScale);
+      const [ri, rf = ''] = fixed.split('.');
+      fracPart = rf.replace(/0+$/, '');
+      return fracPart === '' ? ri : `${ri}.${fracPart}`;
+    }
+    fracPart = fracPart.slice(0, maxScale).replace(/0+$/, '');
+  }
+  return fracPart === '' ? intPart : `${intPart}.${fracPart}`;
+}
+
+function clampString(val: unknown, max: number): unknown {
+  if (typeof val !== 'string') return val;
+  return val.length > max ? val.slice(0, max) : val;
+}
+
+function normalizeConfidence(val: unknown): unknown {
+  if (typeof val === 'number' && Number.isFinite(val) && val > 1 && val <= 100) {
+    return val / 100;
+  }
+  return val;
+}
+
 function normalizeSafeExtractionQuirks(raw: unknown): unknown {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
   const copy: Record<string, unknown> = { ...(raw as Record<string, unknown>) };
@@ -422,33 +484,106 @@ function normalizeSafeExtractionQuirks(raw: unknown): unknown {
     const hasZeroOrden = list.some(
       (item) => item && typeof item === 'object' && (item as Record<string, unknown>).orden === 0,
     );
-    if (!hasZeroOrden) return list;
-    return list.map((item) => {
+    return list.slice(0, 20).map((item) => {
       if (!item || typeof item !== 'object') return item;
       const d = item as Record<string, unknown>;
-      return typeof d.orden === 'number' ? { ...d, orden: d.orden + 1 } : d;
+      return {
+        ...d,
+        orden: hasZeroOrden && typeof d.orden === 'number' ? d.orden + 1 : d.orden,
+        porcentaje: sanitizeDecimalString(d.porcentaje, 4),
+        monto: sanitizeDecimalString(d.monto, 4),
+      };
     });
   };
 
   if (copy.cabecera && typeof copy.cabecera === 'object' && !Array.isArray(copy.cabecera)) {
     const cab = copy.cabecera as Record<string, unknown>;
-    copy.cabecera = { ...cab, descuentos: normalizeDiscounts(cab.descuentos) };
+    const impuestos = Array.isArray(cab.impuestos)
+      ? cab.impuestos.slice(0, 20).map((imp) => {
+          if (!imp || typeof imp !== 'object') return imp;
+          const t = imp as Record<string, unknown>;
+          return {
+            ...t,
+            tasa: sanitizeDecimalString(t.tasa, 4),
+            base: sanitizeDecimalString(t.base, 4),
+            monto: sanitizeDecimalString(t.monto, 4),
+          };
+        })
+      : cab.impuestos;
+    copy.cabecera = {
+      ...cab,
+      proveedorNombre: clampString(cab.proveedorNombre, 200),
+      proveedorRif: clampString(cab.proveedorRif, 50),
+      numeroDocumento: clampString(cab.numeroDocumento, 60),
+      numeroControl: clampString(cab.numeroControl, 60),
+      fechaEmision: clampString(cab.fechaEmision, 50),
+      moneda: clampString(cab.moneda, 20),
+      tasaCambio: sanitizeDecimalString(cab.tasaCambio, 6),
+      subtotal: sanitizeDecimalString(cab.subtotal, 4),
+      total: sanitizeDecimalString(cab.total, 4),
+      descuentos: normalizeDiscounts(cab.descuentos),
+      impuestos,
+    };
   }
 
   if (Array.isArray(copy.lineas)) {
+    const hasZeroLine = copy.lineas.some(
+      (line) => line && typeof line === 'object' && (line as Record<string, unknown>).numeroLinea === 0,
+    );
     copy.lineas = copy.lineas.map((line) => {
       if (!line || typeof line !== 'object' || Array.isArray(line)) return line;
       const l = line as Record<string, unknown>;
+      let incertidumbre = l.incertidumbre;
+      if (incertidumbre && typeof incertidumbre === 'object' && !Array.isArray(incertidumbre)) {
+        const inc = incertidumbre as Record<string, unknown>;
+        incertidumbre = {
+          ...inc,
+          confianzaLectura: normalizeConfidence(inc.confianzaLectura),
+          advertencias: Array.isArray(inc.advertencias)
+            ? inc.advertencias.slice(0, 50).map((s) => clampString(s, 500))
+            : inc.advertencias,
+          campoDudoso: Array.isArray(inc.campoDudoso)
+            ? inc.campoDudoso.slice(0, 50).map((s) => clampString(s, 100))
+            : inc.campoDudoso,
+        };
+      }
+      const cantidad = sanitizeDecimalString(l.cantidad, 4);
+      const total = sanitizeDecimalString(l.total, 4);
+      let precioUnitario = sanitizeDecimalString(l.precioUnitario, 6);
+      if (precioUnitario === null && typeof total === 'string' && typeof cantidad === 'string' && Number(cantidad) === 1) {
+        precioUnitario = total;
+      }
       return {
         ...l,
-        pagina: l.pagina === 0 ? null : l.pagina,
+        numeroLinea: hasZeroLine && typeof l.numeroLinea === 'number' ? l.numeroLinea + 1 : l.numeroLinea,
+        pagina: typeof l.pagina === 'number' && l.pagina <= 0 ? null : l.pagina,
+        codigoProveedor: clampString(l.codigoProveedor, 80),
+        descripcion: clampString(l.descripcion, 500),
+        unidad: clampString(l.unidad, 40),
+        cantidad,
+        precioUnitario,
+        tasaIva: sanitizeDecimalString(l.tasaIva, 4),
+        total,
         descuentos: normalizeDiscounts(l.descuentos),
+        incertidumbre,
       };
     });
   }
 
   if (copy.metadatos && typeof copy.metadatos === 'object' && !Array.isArray(copy.metadatos)) {
     const meta = { ...(copy.metadatos as Record<string, unknown>) };
+    if (typeof meta.totalPaginas === 'number' && meta.totalPaginas <= 0) {
+      meta.totalPaginas = null;
+    }
+    if (Array.isArray(meta.paginasProcesadas)) {
+      meta.paginasProcesadas = Array.from(
+        new Set(meta.paginasProcesadas.filter((p) => typeof p === 'number' && Number.isSafeInteger(p) && p >= 1)),
+      );
+    }
+    meta.confianzaGlobal = normalizeConfidence(meta.confianzaGlobal);
+    if (Array.isArray(meta.advertencias)) {
+      meta.advertencias = meta.advertencias.slice(0, 50).map((s) => clampString(s, 500));
+    }
     if (meta.documentoCompleto === true) {
       const paginas = Array.isArray(meta.paginasProcesadas) ? meta.paginasProcesadas : [];
       if (meta.totalPaginas === 1 && paginas.length === 0) {

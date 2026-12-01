@@ -14,7 +14,7 @@ Critical extraction rules:
 2. Preserve supplier product codes exactly as printed on the invoice, including leading zeros and alphanumeric characters (for example: "00142-A"). NEVER convert codes to numbers.
 3. If a line item or SKU appears multiple times, preserve them as separate line items in exact invoice order. Never merge or aggregate lines.
 4. If a field is missing, illegible, or not present on the document, set it to null.
-5. If a line-item column is labeled "Precio", "P. Unit", "Precio Unit.", or "Valor Unit.", extract it into lineas[].precioUnitario (NEVER into lineas[].total when there is no separate Total column).
+5. On supplier invoices, columns labeled "Precio", "P. Unit", "P/U", "Precio Unit.", "Costo", "Valor", "Valor Unit.", "Precio USD", or "Precio $" are the unit cost: ALWAYS extract them into lineas[].precioUnitario, NEVER leave lineas[].precioUnitario as null when such a column is present, and NEVER put unit prices into lineas[].total when there is no separate Total/Importe column.
 6. Only transcribe amounts explicitly printed with their own labels. Do not calculate subtotal, sum line totals, or copy total into subtotal. If no labeled subtotal is printed, cabecera.subtotal must be null even when total is readable.
 7. For example, if only "Total: 25.00" is printed, output subtotal=null and total="25.00". If subtotal and total are separately printed as the same amount, preserve both exact strings.
 8. All index fields (lineas[].numeroLinea, lineas[].pagina, cabecera.descuentos[].orden, lineas[].descuentos[].orden, metadatos.totalPaginas) MUST be 1-based integers (>= 1) or null where nullable.
