@@ -106,7 +106,7 @@ const RAZON_CARGA = {
   sin_sesion: 'La sesión cambió o no coincide con esta factura. Inicia sesión con la cuenta correcta.',
 } as const;
 
-type FiltroLineas = 'todos' | 'pendientes' | 'listos';
+type FiltroLineas = 'todos' | 'pendientes' | 'listos' | 'por_escanear';
 type LineasEfectivas = FacturaEfectiva['lineas'];
 
 /** Document blockers answered by the checklist at the top of Compra; the others are answered in Leer. */
@@ -205,6 +205,7 @@ function idDeAccion(id: AccionPrincipalId, extraccionId: string | undefined): st
 
 function lineaVisible(estado: EstadoLinea | undefined, filtro: FiltroLineas): boolean {
   if (filtro === 'todos') return true;
+  if (filtro === 'por_escanear') return estado === 'falta_codigo';
   return filtro === 'listos' ? estado === 'listo' : estado !== 'listo';
 }
 
@@ -383,6 +384,7 @@ export default function FacturaRevisionView(props: FacturaRevisionViewProps): Re
   const [etapaInterna, setEtapaInterna] = useState<EtapaRevision>('leer');
   const [lineaAbierta, setLineaAbierta] = useState<string | null>(null);
   const [filtro, setFiltro] = useState<FiltroLineas>('todos');
+  const [pospuestosEscaneo, setPospuestosEscaneo] = useState<ReadonlySet<string>>(() => new Set());
   const [agregarAbierto, setAgregarAbierto] = useState(false);
   const [motivoAbierto, setMotivoAbierto] = useState(false);
   const [detalles, setDetalles] = useState({ leer: false, compra: false });
@@ -407,12 +409,13 @@ export default function FacturaRevisionView(props: FacturaRevisionViewProps): Re
     setEtapaInterna('leer');
     setLineaAbierta(null);
     setFiltro('todos');
+    setPospuestosEscaneo(new Set());
     setAgregarAbierto(false);
     setBusquedaInventario(null);
     setEleccionesInventario({});
     setAvisosInventario({});
     lineaPorMostrar.current = null;
-  }, [facturaId]);
+  }, [facturaId, contenido?.extraccion_id]);
 
   const { efectiva, calculo, contenido } = control;
   useEffect(() => {
@@ -455,6 +458,8 @@ export default function FacturaRevisionView(props: FacturaRevisionViewProps): Re
     ? contenido.lineas.map(linea => ({ lineaId: linea.lineaId, estado: estadoLinea(linea, calculo, verificaciones.get(linea.lineaId)) }))
     : [];
   const estadoPorLinea = new Map(estados.map(item => [item.lineaId, item.estado]));
+  const lineasPorEscanear = estados.filter(item => item.estado === 'falta_codigo').map(item => item.lineaId);
+  const porEscanear = lineasPorEscanear.length;
   const resumen = resumenLineas(estados.map(item => item.estado));
   useEffect(() => {
     if (isDesktop && lineaAbierta === null) setLineaAbierta(siguientePorRevisar(estados, null));
@@ -577,6 +582,48 @@ export default function FacturaRevisionView(props: FacturaRevisionViewProps): Re
     mostrarLineaPedida();
   }
 
+  function siguientePendiente(desdeLineaId: string | null, omitir?: ReadonlySet<string>): string | null {
+    if (filtro === 'por_escanear') {
+      return siguientePorRevisar(
+        estados.filter(item => item.estado === 'falta_codigo'),
+        desdeLineaId,
+      );
+    }
+    const diferidos = omitir ?? pospuestosEscaneo;
+    const sinDiferidos = estados.filter(
+      item => !(item.estado === 'falta_codigo' && diferidos.has(item.lineaId)),
+    );
+    return siguientePorRevisar(sinDiferidos, desdeLineaId) ?? siguientePorRevisar(estados, desdeLineaId);
+  }
+
+  function posponerEscaneo(lineaId: string, modo: 'completo' | 'fila' | 'detalle'): void {
+    const siguienteSet = new Set(pospuestosEscaneo);
+    siguienteSet.add(lineaId);
+    setPospuestosEscaneo(siguienteSet);
+    const destino = siguientePendiente(lineaId, siguienteSet);
+    if (destino && !(estadoPorLinea.get(destino) === 'falta_codigo' && siguienteSet.has(destino))) {
+      if (modo === 'completo') enfocarLinea(destino);
+      else setLineaAbierta(destino);
+      return;
+    }
+    if (modo === 'completo') {
+      Keyboard.dismiss();
+      posiciones.current.porLinea.clear();
+      lineaPorMostrar.current = null;
+      setLineaAbierta(null);
+    }
+  }
+
+  function abrirPendientesEscaneo(): void {
+    cambiarFiltro('por_escanear');
+    const primera = lineasPorEscanear[0];
+    if (primera) {
+      enfocarLinea(primera, { cambiarEtapa: etapa !== 'productos' });
+    } else if (etapa !== 'productos') {
+      irA('productos');
+    }
+  }
+
   function abrirLinea(lineaId: string): void {
     enfocarLinea(lineaId, { cambiarFiltro: true, cambiarEtapa: true });
   }
@@ -691,7 +738,7 @@ export default function FacturaRevisionView(props: FacturaRevisionViewProps): Re
         buscarProductos();
         return;
       case 'siguiente_producto': {
-        const siguiente = siguientePorRevisar(estados, lineaAbierta) ?? siguientePorRevisar(estados, null);
+        const siguiente = siguientePendiente(lineaAbierta) ?? siguientePendiente(null);
         if (siguiente) abrirLinea(siguiente);
         return;
       }
@@ -919,7 +966,7 @@ export default function FacturaRevisionView(props: FacturaRevisionViewProps): Re
         };
     // Side by side the detail stays open: with nothing left to review the selection simply stays where it is.
     const siguiente = (): void => {
-      const destino = siguientePorRevisar(estados, linea.lineaId);
+      const destino = siguientePendiente(linea.lineaId);
       if (modo === 'completo') {
         if (destino) enfocarLinea(destino);
         else {
@@ -961,9 +1008,32 @@ export default function FacturaRevisionView(props: FacturaRevisionViewProps): Re
         capturaCodigo={control.carga === 'listo' && control.ocupado === null && !control.conflicto ? {
           contexto: `${contextoCaptura}|${contenido.extraccion_id}|${control.ultimaFila?.revision ?? 0}`,
           codigo: contenido.lineas.find(l => l.lineaId === linea.lineaId)?.codigoBarras.codigoEscaneado,
+          pospuesto: pospuestosEscaneo.has(linea.lineaId),
+          onPosponer: () => posponerEscaneo(linea.lineaId, modo),
           verificacion: verificaciones.get(linea.lineaId),
           estaVigente: () => control.contextoActual() === contextoCaptura && (props.getSessionUid ?? getFacturaSessionUid)() === ownerId,
-          onCapturar: valor => control.capturarCodigoNuevo(linea.lineaId, valor, contextoCaptura),
+          onCapturar: valor => {
+            const res = control.capturarCodigoNuevo(linea.lineaId, valor, contextoCaptura);
+            if (res.ok && valor !== null) {
+              if (pospuestosEscaneo.has(linea.lineaId)) {
+                setPospuestosEscaneo(actual => {
+                  const next = new Set(actual);
+                  next.delete(linea.lineaId);
+                  return next;
+                });
+              }
+              if (filtro === 'por_escanear') {
+                const proxima = lineasPorEscanear.find(id => id !== linea.lineaId) ?? null;
+                if (proxima) {
+                  if (modo === 'completo') enfocarLinea(proxima);
+                  else setLineaAbierta(proxima);
+                } else {
+                  cambiarFiltro('todos');
+                }
+              }
+            }
+            return res;
+          },
         } : undefined}
         estado={estado}
         bloqueos={bloqueosPorLinea.get(linea.lineaId) ?? []}
@@ -1023,14 +1093,36 @@ export default function FacturaRevisionView(props: FacturaRevisionViewProps): Re
         ) : null}
         <Segmentado
           accessibilityLabel="Filtrar productos"
-          seleccionado={filtro}
-          onChange={setFiltro}
+          seleccionado={filtro === 'por_escanear' ? 'pendientes' : filtro}
+          onChange={cambiarFiltro}
           opciones={[
             { valor: 'todos', testID: 'revision-filtro-todos', label: `Todos (${resumen.total})` },
             { valor: 'pendientes', testID: 'revision-filtro-pendientes', label: `Faltan (${resumen.porRevisar})` },
             { valor: 'listos', testID: 'revision-filtro-listos', label: `Listos (${resumen.listas})` },
           ]}
         />
+        {porEscanear > 0 || filtro === 'por_escanear' ? (
+          <Tarjeta testID="revision-pendientes-escaneo">
+            <EtiquetaSeccion pendientes={porEscanear}>Pendientes por escanear</EtiquetaSeccion>
+            <Texto small tone="muted">
+              {porEscanear === 0
+                ? 'Todos los códigos pendientes ya fueron escaneados.'
+                : `${porEscanear === 1 ? '1 producto nuevo espera' : `${porEscanear} productos nuevos esperan`} código de barras. Guarda el borrador para escanearlos luego todos seguidos.`}
+            </Texto>
+            <View style={styles.filaAcciones}>
+              {ladoALado(
+                filtro === 'por_escanear' ? (
+                  <Boton testID="revision-filtrar-por-escanear" label="Ver todos" onPress={() => cambiarFiltro('todos')} />
+                ) : (
+                  <Boton testID="revision-filtrar-por-escanear" label={`Escanear pendientes (${porEscanear})`} onPress={abrirPendientesEscaneo} />
+                ),
+                control.puedeGuardar && !hayBorradorPrecio ? (
+                  <Boton testID="revision-guardar-borrador-escaneo" label="Guardar borrador" onPress={guardarRevision} />
+                ) : null,
+              )}
+            </View>
+          </Tarjeta>
+        ) : null}
       </View>
     );
   }
@@ -1237,6 +1329,43 @@ export default function FacturaRevisionView(props: FacturaRevisionViewProps): Re
         </Tarjeta>
 
         {renderPendientes(grupos)}
+
+        {porEscanear > 0 ? (
+          <Tarjeta testID="revision-codigos-pendientes">
+            <EtiquetaSeccion pendientes={porEscanear}>Pendientes por escanear</EtiquetaSeccion>
+            <Texto small tone="muted">
+              Estos productos nuevos aún no tienen código de barras. Guarda el borrador y escanéalos todos juntos cuando los tengas a mano.
+            </Texto>
+            {lineasPorEscanear.map(lineaId => {
+              const numero = numeroPorLinea.get(lineaId) ?? '';
+              const llave = llavePorLinea.get(lineaId) ?? '';
+              return (
+                <FilaPendiente
+                  key={lineaId}
+                  testID={`revision-ir-codigo-${llave}`}
+                  titulo={`Producto ${numero} · escanear código`}
+                  onPress={() => abrirLinea(lineaId)}
+                />
+              );
+            })}
+            <View style={styles.filaAcciones}>
+              {ladoALado(
+                <Boton
+                  testID="revision-compra-escanear-pendientes"
+                  label={`Escanear pendientes (${porEscanear})`}
+                  onPress={abrirPendientesEscaneo}
+                />,
+                control.puedeGuardar && !hayBorradorPrecio ? (
+                  <Boton
+                    testID="revision-compra-guardar-borrador"
+                    label="Guardar borrador"
+                    onPress={guardarRevision}
+                  />
+                ) : null,
+              )}
+            </View>
+          </Tarjeta>
+        ) : null}
 
         <Tarjeta>
           <PasosCompra actual={pasoCompra(accion?.id)} />

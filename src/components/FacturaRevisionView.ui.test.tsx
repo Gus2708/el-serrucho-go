@@ -3148,3 +3148,40 @@ describe('redesign: Compra pending list', () => {
     expect(desplegado('revision-linea-2-abrir')).toBe(true);
   });
 });
+
+describe('pendientes por escanear en borrador', () => {
+  it('permite posponer el escaneo, guardar borrador y luego escanear solo los pendientes', async () => {
+    const repo = fakeRepo();
+    await revisarLeido(repo);
+
+    await pulsarYa('revision-linea-3-abrir');
+    await pulsarYa('revision-linea-3-nuevo-abrir');
+    await pulsarYa('revision-linea-3-nuevo-aplicar');
+
+    expect(aqui('revision-pendientes-escaneo')).toBe(true);
+    expect(aqui('revision-linea-3-barras-posponer')).toBe(true);
+
+    await pulsarYa('revision-linea-3-barras-posponer');
+    // Jumps to the next unfinished product (line 1) and keeps line 3 deferred.
+    expect(desplegado('revision-linea-1-abrir')).toBe(true);
+    expect(desplegado('revision-linea-3-abrir')).toBe(false);
+
+    // Save draft with line 3 still pending barcode capture.
+    await pulsarYa('revision-guardar-borrador-escaneo');
+    expect(repo.guardarRevision).toHaveBeenCalledTimes(1);
+    const saved = repo.guardarRevision.mock.calls[0][0];
+    expect(saved.contenido.lineas[2].asociacion.tipo).toBe('producto_nuevo');
+    expect(saved.contenido.lineas[2].codigoBarras.codigoEscaneado).toBeUndefined();
+
+    // Filter to only pending-scan items and scan line 3.
+    await pulsarYa('revision-filtrar-por-escanear');
+    expect(aqui('revision-linea-1')).toBe(false);
+    expect(aqui('revision-linea-3')).toBe(true);
+    expect(desplegado('revision-linea-3-abrir')).toBe(true);
+
+    await pulsarYa('revision-linea-3-barras-usar-factura');
+    expect(aqui('revision-pendientes-escaneo')).toBe(false);
+    // Restores full list once no pending-scan lines remain.
+    expect(aqui('revision-linea-1')).toBe(true);
+  });
+});

@@ -10,6 +10,10 @@ export interface CapturaCodigoNuevoProps {
   codigo: string | undefined;
   /** Printed supplier/invoice code on the line, offered as a 1-tap shortcut when valid as a new barcode. */
   codigoFactura?: string | null;
+  /** True when the user marked this missing barcode to be scanned later in a batch. */
+  pospuesto?: boolean;
+  /** Defers scanning this product and advances to the next unfinished item. */
+  onPosponer?: () => void;
   /** Catalog lookup of `codigo`, owned by the review (it also drives the line's readiness); undefined = not answered yet. */
   verificacion: VerificacionCodigo | undefined;
   estaVigente: () => boolean;
@@ -92,6 +96,18 @@ export default function FacturaCodigoBarrasNuevo(props: CapturaCodigoNuevoProps)
       <Boton testID={`${id}-barras-escanear`} label="Escanear código de barras" onPress={abrir} />
       {codigo === undefined && codigoFacturaValido ? (
         <Boton testID={`${id}-barras-usar-factura`} label={`Usar código de factura (${codigoFacturaValido})`} onPress={() => guardar(codigoFacturaValido)} />
+      ) : null}
+      {codigo === undefined && props.onPosponer ? (
+        <Boton
+          testID={`${id}-barras-posponer`}
+          label={props.pospuesto ? 'Pendiente para escanear después (siguiente)' : 'Escanear después (dejar pendiente)'}
+          onPress={() => { if (vigente()) live.current.onPosponer?.(); }}
+        />
+      ) : null}
+      {codigo === undefined && props.pospuesto ? (
+        <Texto testID={`${id}-barras-pospuesto-aviso`} small tone="warning">
+          Marcado para escanear después. Guarda el borrador y luego escanea todos los pendientes juntos.
+        </Texto>
       ) : null}
       <Entrada testID={`${id}-barras-manual`} label="Código de barras manual" value={manual} onChangeText={setManual} />
       <Boton testID={`${id}-barras-guardar`} label="Guardar código capturado" disabled={manual.length === 0} onPress={() => guardar(manual)} />
