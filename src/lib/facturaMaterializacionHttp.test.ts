@@ -45,7 +45,7 @@ async function run(options: {
   options.mutate?.(data);
   const before = JSON.stringify(data);
   const calls: Array<{ url: string; init: RequestInit }> = [];
-  const fetchFn: typeof fetch = jest.fn(async (input, init = {}) => {
+  const fetchFn: typeof fetch = jest.fn(async (input: URL | RequestInfo, init: RequestInit = {}) => {
     const url = input instanceof Request ? input.url : String(input);
     calls.push({ url, init });
     let body: unknown;

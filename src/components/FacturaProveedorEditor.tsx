@@ -965,7 +965,7 @@ function EditorBody(props: FacturaProveedorEditorProps & { controller: EditorCon
                     </PressableScale>
                   </View>
                   {paginasLocales.length >= 2 ? (
-                    <View testID="factura-paginas-lista" style={styles.actionsWrap}>
+                    <View testID="factura-paginas-lista" style={styles.docActionsRow}>
                       {paginasLocales.map((_, idx) => (
                         <PressableScale
                           key={`hoja-${idx + 1}`}

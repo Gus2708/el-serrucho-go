@@ -1377,7 +1377,7 @@ export default function FacturaRevisionView(props: FacturaRevisionViewProps): Re
           ) : null}
           <BotonDespliegue testID="revision-motivo-abrir" label="Agregar un motivo (opcional)" abierto={motivoAbierto || motivoGuardado !== ''} onPress={() => setMotivoAbierto(actual => !actual)} />
           {motivoAbierto || motivoGuardado !== '' ? (
-            <Entrada testID="revision-motivo-guardado" label="Motivo de esta revisión (opcional)" value={motivoGuardado} onChangeText={setMotivoAbierto ? setMotivoGuardado : setMotivoGuardado} />
+            <Entrada testID="revision-motivo-guardado" label="Motivo de esta revisión (opcional)" value={motivoGuardado} onChangeText={setMotivoGuardado} />
           ) : null}
           <Texto small tone="muted">Se crea un borrador en Compras que puedes editar. Nada cambia el inventario todavía; la emisión de compras importadas sigue bloqueada.</Texto>
         </Tarjeta>
