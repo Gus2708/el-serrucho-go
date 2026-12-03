@@ -60,6 +60,7 @@ async function initTestDb(withPvp = true, withFeedback = true): Promise<PGlite> 
   await database.exec(migrationSql('_facturas_proveedores_revisiones.sql'));
   if (withPvp) await database.exec(migrationSql('_facturas_revisiones_pvp.sql'));
   if (withPvp) await database.exec(migrationSql('_factura_revision_barcode_escaneado.sql'));
+  if (withPvp) await database.exec(migrationSql('_factura_revision_renglon_excluido.sql'));
   if (withPvp && withFeedback) await database.exec(migrationSql('_factura_matching_feedback.sql'));
   if (withPvp && withFeedback) await database.exec(migrationSql('_factura_matching_supplier_aliases.sql'));
   return database;
@@ -1493,6 +1494,33 @@ async function aliases(s: { facturaId: string; extraccionId: string }, version =
 }
 
 const alias = (lineIndex: number, codigoInterno: string): SupplierAlias => ({ lineIndex, codigoInterno });
+
+describe('facturas_proveedores_revisiones: excluded lines', () => {
+  beforeAll(async () => {
+    db = await initTestDb();
+    await addUser(db, ADMIN, 'admin');
+  });
+
+  const pendiente = { tipo: 'pendiente', codigoInterno: null, evidencia: null, motivo: null };
+  const excluida = { excluido: true, asociacion: pendiente } as LineaOpts;
+  const content = (s: Scenario, excluded: number[], marker: unknown = true) =>
+    contenido(s.extraccionId, sourceLines(s).map((l, i) => (excluded.includes(i + 1) ? { ...l, ...excluida, excluido: marker } : l)));
+
+  it('saves and approves a revision whose excluded line has no decision', async () => {
+    const s = await scenario();
+    await actAs(db, ADMIN, true);
+    const saved = await save({ id: s.facturaId, content: content(s, [2]) });
+    await expect(approve(s.facturaId, 1, String(saved.fingerprint))).resolves.toBeTruthy();
+  });
+
+  it('refuses approval when every line is excluded and refuses any other marker value', async () => {
+    const s = await scenario();
+    await actAs(db, ADMIN, true);
+    await expect(save({ id: s.facturaId, content: content(s, [1], false) })).rejects.toThrow('excluido');
+    const saved = await save({ id: s.facturaId, content: content(s, [1, 2, 3]) });
+    await expect(approve(s.facturaId, 1, String(saved.fingerprint))).rejects.toThrow('aprobacion_incompleta');
+  });
+});
 
 describe('buscar_feedback_productos_factura: saved human decisions as search feedback', () => {
   beforeAll(async () => {

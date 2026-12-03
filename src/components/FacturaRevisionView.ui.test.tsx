@@ -3190,3 +3190,40 @@ describe('pendientes por escanear en borrador', () => {
     expect(aqui('revision-linea-1')).toBe(true);
   });
 });
+
+describe('productos mal leidos y nombre de productos nuevos', () => {
+  async function guardado(repo: Mocks): Promise<RevisionContenido> {
+    await pulsarYa('revision-ir-compra');
+    await pulsarYa('revision-guardar');
+    return repo.guardarRevision.mock.calls[0][0].contenido;
+  }
+
+  it('removes a badly read product from the list and brings it back', async () => {
+    const repo = fakeRepo();
+    await revisarLeido(repo);
+    await aProductos();
+    await pulsarYa('revision-linea-2-abrir');
+    await pulsarYa('revision-linea-2-excluir');
+    expect(screen.queryByTestId('revision-linea-2')).toBeNull();
+    expect(screen.getByTestId('revision-excluido-2')).toBeTruthy();
+    await pulsarYa('revision-excluido-2-restaurar');
+    expect(screen.getByTestId('revision-linea-2')).toBeTruthy();
+    // The restored line comes back still open.
+    await pulsarYa('revision-linea-2-excluir');
+    expect((await guardado(repo)).lineas.map(l => l.excluido ?? false)).toEqual([false, true, false]);
+  });
+
+  it('saves the edited name of a new product and ignores a blank one', async () => {
+    const repo = fakeRepo();
+    await revisarLeido(repo);
+    await aProductos();
+    await pulsarYa('revision-linea-3-abrir');
+    expect(screen.queryByTestId('revision-linea-3-nombre')).toBeNull();
+    await pulsarYa('revision-linea-3-nuevo-abrir');
+    await escribirYa('revision-linea-3-nuevo-motivo', 'No esta');
+    await pulsarYa('revision-linea-3-nuevo-aplicar');
+    await escribirYa('revision-linea-3-nombre', 'Articulo 3 galvanizado 1/2');
+    await escribirYa('revision-linea-3-nombre', '');
+    expect((await guardado(repo)).lineas[2].correcciones.descripcion?.valor).toBe('Articulo 3 galvanizado 1/2');
+  });
+});

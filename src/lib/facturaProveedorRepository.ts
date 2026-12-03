@@ -13,6 +13,8 @@ export type FacturaErrorCode =
   | 'clave_reutilizada'
   | 'datos_invalidos'
   | 'no_encontrada'
+  | 'con_compra'
+  | 'leyendo'
   | 'red'
   | 'desconocido';
 
@@ -22,6 +24,8 @@ const MESSAGES: Record<FacturaErrorCode, string> = {
   clave_reutilizada: 'Esta operación ya se registró con otro contenido. Vuelve a guardar.',
   datos_invalidos: 'Hay datos que no se pudieron guardar. Revisa los campos e inténtalo otra vez.',
   no_encontrada: 'No se encontró la factura.',
+  con_compra: 'Esta factura ya generó un borrador de compra: no se puede eliminar.',
+  leyendo: 'Todavía se está leyendo esta factura. Espera un momento y vuelve a intentar.',
   red: 'Sin conexión con el servidor. Tus datos siguen en pantalla; vuelve a intentar.',
   desconocido: 'No se pudo completar la operación. Inténtalo otra vez.',
 };
@@ -36,6 +40,8 @@ const SQLSTATE_CODES: Record<string, FacturaErrorCode> = {
   '22003': 'datos_invalidos',
   '23505': 'datos_invalidos',
   P0002: 'no_encontrada',
+  PL409: 'con_compra',
+  PX409: 'leyendo',
 };
 
 const STORAGE_STATUS_CODES: Record<string, FacturaErrorCode> = {
@@ -195,6 +201,20 @@ export function createFacturaRepository(client: FacturaClient) {
       );
       if (error) throw observed('save', mapFacturaError(error, status));
       return parseGuardarResult(data);
+    },
+
+    /** Deletes the invoice and then, best effort, its files. An invoice the server does not have is already deleted. */
+    async eliminar(facturaId: string): Promise<void> {
+      const { data, error, status } = await attempt('delete', () =>
+        client.rpc('eliminar_factura_proveedor', { p_factura_id: facturaId }),
+      );
+      if (error) {
+        const mapped = mapFacturaError(error, status);
+        if (mapped.code === 'no_encontrada') return;
+        throw observed('delete', mapped);
+      }
+      const paths = Array.isArray(data) ? data.filter((path): path is string => typeof path === 'string') : [];
+      for (const path of paths) await this.limpiarHuerfano(path);
     },
 
     async subirDocumento(input: SubirDocumentoInput): Promise<FacturaDocumento> {

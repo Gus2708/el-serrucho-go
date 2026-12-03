@@ -153,3 +153,9 @@ npm run typecheck
 import) and is excluded from the default `npm test` so a missing flag cannot crash that run.
 CI (`.github/workflows/ci.yml`) runs typecheck, `npm test`, `npm run test:ui` and `npm run test:sql`. These are
 source-level checks; none replaces live-runtime proof.
+
+## Eliminar facturas y excluir renglones
+
+- `eliminar_factura_proveedor(p_factura_id)` (migración `20261203000100`): solo el dueño con rol privilegiado. Borra en cascada renglones, extracciones y revisiones; la app borra después los archivos. Rechaza `PL409` si la factura ya tiene borrador de compra y `PX409` si se está leyendo.
+- Un renglón mal leído se marca `excluido: true` en la revisión (migración `20261203000000`). No se quita del arreglo: cada renglón de la extracción sigue representado. No entra en el cálculo ni en la compra.
+- Despliegue: primero las migraciones, luego `recalcular-revision-factura` y `materializar-compra-factura`, y al final la app.

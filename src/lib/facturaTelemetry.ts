@@ -13,6 +13,7 @@ const OPERATION_LEVELS = {
   upload: 'error',
   download: 'error',
   cleanup: 'warning',
+  delete: 'error',
   pick_document: 'error',
   hash_document: 'error',
   local_read: 'error',
@@ -44,6 +45,8 @@ const EXPECTED_CODES: ReadonlySet<string> = new Set([
   'clave_reutilizada',
   'datos_invalidos',
   'no_encontrada',
+  'con_compra',
+  'leyendo',
   'red',
   'unsupported_schema',
 ]);

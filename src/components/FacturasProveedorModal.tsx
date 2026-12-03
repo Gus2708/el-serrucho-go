@@ -10,7 +10,8 @@ import { useDeviceSize } from '../hooks/useDeviceSize';
 import { PressableScale } from './PressableScale';
 import FacturaProveedorEditor from './FacturaProveedorEditor';
 import { useUserRole } from '../hooks/useUserRole';
-import { useFacturaBorradores, useFacturaRecord, useFacturasList } from '../hooks/useFacturasProveedor';
+import { useEliminarFactura, useFacturaBorradores, useFacturaRecord, useFacturasList, type EliminarFacturaInput } from '../hooks/useFacturasProveedor';
+import { confirm } from '../lib/notify';
 import { newUuid } from '../lib/facturaDocumentoPicker';
 import type { FacturaLocalRecord } from '../lib/facturaLocalStore';
 import type { FacturaResumen } from '../lib/facturaProveedorRepository';
@@ -114,6 +115,34 @@ export default function FacturasProveedorModal({
   const list = useFacturasList(visible && target === null);
   const borradores = useFacturaBorradores(ownerId, visible && target === null);
   const detail = useFacturaRecord(target?.source === 'server' ? target.facturaId : null);
+  const eliminar = useEliminarFactura();
+
+  function confirmarEliminar(input: EliminarFacturaInput, titulo: string): void {
+    confirm({
+      title: `¿Eliminar ${titulo}?`,
+      message: 'Se borran la factura, sus fotos y lo que se leyó. No se puede deshacer.',
+      confirmText: 'Eliminar',
+      destructive: true,
+      onConfirm: () => eliminar.mutate(input),
+    });
+  }
+
+  function renderEliminar(input: EliminarFacturaInput, titulo: string): React.JSX.Element {
+    return (
+      <PressableScale
+        onPress={() => confirmarEliminar(input, titulo)}
+        disabled={eliminar.isPending}
+        dimmed={eliminar.isPending}
+        activeScale={pressScale.icon}
+        style={styles.closeBtn}
+        testID={`factura-eliminar-${input.facturaId}`}
+        accessibilityRole="button"
+        accessibilityLabel={`Eliminar ${titulo}`}
+      >
+        <Feather name="trash-2" size={18} color={colors.danger} />
+      </PressableScale>
+    );
+  }
 
   function closeEditor(): void {
     setTarget(null);
@@ -194,7 +223,8 @@ export default function FacturasProveedorModal({
     }
     if (row.kind === 'borrador') {
       return (
-        <PressableScale onPress={() => openDraft(row.record)} activeScale={pressScale.row} testID={`factura-borrador-${row.key}`} style={[styles.rowCard, { backgroundColor: colors.surface, borderColor: colors.primary }]}>
+        <View style={styles.rowLine}>
+        <PressableScale onPress={() => openDraft(row.record)} activeScale={pressScale.row} testID={`factura-borrador-${row.key}`} style={[styles.rowCard, styles.rowMain, { backgroundColor: colors.surface, borderColor: colors.primary }]}>
           <Feather name="edit-3" size={16} color={colors.primary} />
           <View style={styles.rowText}>
             <Text style={[styles.rowTitle, { color: colors.text }]} numberOfLines={1}>{draftTitle(row.record)}</Text>
@@ -203,10 +233,13 @@ export default function FacturasProveedorModal({
           </View>
           <Feather name="chevron-right" size={18} color={colors.textDim} />
         </PressableScale>
+        {renderEliminar({ facturaId: row.record.facturaId, borrador: row.record }, draftTitle(row.record))}
+        </View>
       );
     }
     return (
-      <PressableScale onPress={() => openExisting(row.item)} activeScale={pressScale.row} testID={`factura-servidor-${row.key}`} style={[styles.rowCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+      <View style={styles.rowLine}>
+      <PressableScale onPress={() => openExisting(row.item)} activeScale={pressScale.row} testID={`factura-servidor-${row.key}`} style={[styles.rowCard, styles.rowMain, { backgroundColor: colors.surface, borderColor: colors.border }]}>
         <Feather name={row.item.documento_mime ? 'paperclip' : 'file'} size={16} color={colors.primary} />
         <View style={styles.rowText}>
           <Text style={[styles.rowTitle, { color: colors.text }]} numberOfLines={1}>{summaryTitle(row.item)}</Text>
@@ -215,6 +248,8 @@ export default function FacturasProveedorModal({
         </View>
         <Feather name="chevron-right" size={18} color={colors.textDim} />
       </PressableScale>
+      {renderEliminar({ facturaId: row.item.id }, summaryTitle(row.item))}
+      </View>
     );
   }
 
@@ -262,6 +297,10 @@ export default function FacturasProveedorModal({
             </Text>
           ) : null}
 
+          {eliminar.error ? (
+            <Text style={[styles.hint, { color: colors.danger }]} accessibilityLiveRegion="polite">{eliminar.error.message}</Text>
+          ) : null}
+
           <FlatList
             data={rows}
             keyExtractor={row => row.key}
@@ -302,6 +341,8 @@ const styles = StyleSheet.create({
   section: { fontSize: scaleFont(11), fontFamily: 'JetBrainsMono_700Bold', letterSpacing: 1, marginTop: 4 },
   emptyTitle: { fontSize: scaleFont(13), fontFamily: 'JetBrainsMono_500Medium', textAlign: 'center', marginTop: 24 },
   rowCard: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 0.5, borderRadius: 12, padding: 12 },
+  rowLine: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  rowMain: { flex: 1 },
   rowText: { flex: 1, gap: 4, alignItems: 'flex-start' },
   chip: { flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 0.5, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 },
   chipText: { fontSize: scaleFont(10), fontFamily: 'JetBrainsMono_500Medium' },

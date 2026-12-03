@@ -662,7 +662,7 @@ export default function ComprasView({ router, onEmitted, onSavedDraft }: Compras
 
         </View>
 
-        <View style={{ height: items.length > 0 ? 220 : 40 }} />
+        <View style={{ height: items.length === 0 ? 40 : facturaVinculada ? 300 : 220 }} />
       </ScrollView>
 
       {/* Submit bar */}
@@ -680,6 +680,14 @@ export default function ComprasView({ router, onEmitted, onSavedDraft }: Compras
             isDesktop && styles.submitBarWeb,
           ]}
         >
+          {facturaVinculada ? (
+            <View testID="factura-submit-block" style={[styles.facturaBloqueo, { borderColor: colors.warning }]}>
+              <Feather name="lock" size={14} color={colors.warning} />
+              <Text style={[styles.infoBannerSub, styles.facturaBloqueoTexto, { color: colors.text }]}>
+                Esta compra vinculada sigue como borrador editable. La emisión está bloqueada hasta resolver la regla de inventario.
+              </Text>
+            </View>
+          ) : null}
           <View style={styles.submitTopRow}>
             <View style={styles.submitInfo}>
               <Text
@@ -691,11 +699,6 @@ export default function ComprasView({ router, onEmitted, onSavedDraft }: Compras
                 {items.length} ítem{items.length > 1 ? 's' : ''} · {formatUSD(total)}
               </Text>
             </View>
-            {facturaVinculada ? (
-              <View testID="factura-submit-block" style={styles.infoBanner}>
-                <Text style={{ color: colors.text }}>Esta compra vinculada sigue como borrador editable. La emisión está bloqueada hasta resolver la regla de inventario.</Text>
-              </View>
-            ) : null}
             <PressableScale
               testID="compra-submit"
               style={[
@@ -1766,6 +1769,8 @@ const styles = StyleSheet.create({
     borderWidth:      0.5,
   },
   infoBannerIcon: { marginTop: 2, marginRight: 10 },
+  facturaBloqueo: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, borderWidth: 0.5, borderRadius: 8, padding: 10, marginBottom: 10 },
+  facturaBloqueoTexto: { flex: 1 },
   infoBannerTextContainer: { flex: 1 },
   infoBannerTitle: {
     fontSize:       scaleFont(12),

@@ -105,6 +105,8 @@ export interface LineaRevision {
   };
   /** Optional, omitted when unset: a positive PVP typed by the user. A suggestion is never stored here. */
   readonly precioVenta?: string;
+  /** A badly scanned extraction line left out of the purchase. Kept so every source line stays represented. */
+  readonly excluido?: true;
 }
 
 export interface CabeceraRevision {
@@ -336,7 +338,7 @@ export function validarContenidoRevision(
   for (let index = 0; index < lineas.length; index += 1) {
     const ruta = `lineas[${index}]`;
     const linea: unknown = lineas[index];
-    if (!exactKeys(linea, ['lineaId', 'origen', 'correcciones', 'factorConversion', 'asociacion', 'codigoBarras'], ['precioVenta'])) {
+    if (!exactKeys(linea, ['lineaId', 'origen', 'correcciones', 'factorConversion', 'asociacion', 'codigoBarras'], ['precioVenta', 'excluido'])) {
       return fallo(ruta, 'claves de renglon');
     }
     if (tieneClave(linea, 'precioVenta') && !precioVentaValido(linea.precioVenta)) return fallo(`${ruta}.precioVenta`, 'precio de venta invalido');
@@ -344,6 +346,7 @@ export function validarContenidoRevision(
       return fallo(`${ruta}.lineaId`, 'UUID invalido o repetido');
     }
     ids.add(linea.lineaId);
+    if (tieneClave(linea, 'excluido') && (linea.excluido !== true || linea.origen === null)) return fallo(`${ruta}.excluido`, 'exclusion invalida');
 
     const errorLinea = validarCorrecciones(linea.correcciones, LINEA_ESCALARES, false, ruta);
     if (errorLinea) return fallo(`${ruta}.correcciones`, errorLinea);
@@ -472,7 +475,8 @@ export type Edicion =
   | { readonly tipo: 'codigo_barras'; readonly lineaId: string; readonly usarCodigoFactura: boolean }
   | { readonly tipo: 'codigo_barras_escaneado'; readonly lineaId: string; readonly valor: string | null }
   | { readonly tipo: 'agregar_linea_manual'; readonly correcciones: CorreccionesLinea }
-  | { readonly tipo: 'quitar_linea_manual'; readonly lineaId: string };
+  | { readonly tipo: 'quitar_linea_manual'; readonly lineaId: string }
+  | { readonly tipo: 'excluir_linea'; readonly lineaId: string; readonly excluido: boolean };
 
 export type ResultadoEdicion =
   | { readonly ok: true; readonly contenido: RevisionContenido; readonly cambio: boolean }
@@ -590,6 +594,19 @@ export function aplicarEdicion(
       siguiente = { ...contenido, lineas: contenido.lineas.filter(l => l.lineaId !== edicion.lineaId) };
       break;
     }
+    case 'excluir_linea': {
+      const objetivo = contenido.lineas.find(l => l.lineaId === edicion.lineaId);
+      if (!objetivo) return rechazo('renglon desconocido');
+      if (objetivo.origen === null) return rechazo('un renglon manual se quita, no se excluye');
+      if (edicion.excluido && !contenido.lineas.some(l => l.lineaId !== edicion.lineaId && !l.excluido)) {
+        return rechazo('la factura necesita al menos un producto');
+      }
+      // Excluding drops every decision on the line, so nothing is learned or priced from a bad reading.
+      siguiente = actualizarLinea(edicion.lineaId, l => (edicion.excluido
+        ? { ...lineaPendiente(l.lineaId, l.origen!.numeroLinea), correcciones: l.correcciones, excluido: true }
+        : quitarClave(l, 'excluido')));
+      break;
+    }
   }
   if (siguiente === null) return rechazo('renglon desconocido');
   if (igualesProfundo(siguiente, contenido)) return { ok: true, contenido, cambio: false };
@@ -649,7 +666,7 @@ export function resolverFactura(extraccion: FacturaExtraccionPayload | null, con
   for (const campo of CABECERA_ESCALARES) {
     campos[campo] = efectivo(contenido.cabecera.correcciones[campo], extraccion ? extraccion.cabecera[campo] : null);
   }
-  const lineas = contenido.lineas.map((linea): LineaEfectiva => {
+  const lineas = contenido.lineas.filter(linea => !linea.excluido).map((linea): LineaEfectiva => {
     const origen = lineaOrigen(extraccion, linea);
     const camposLinea = {} as Record<LineaCampoEscalar, ValorEfectivo<string | null>>;
     for (const campo of LINEA_ESCALARES) camposLinea[campo] = efectivo(linea.correcciones[campo], origen ? origen[campo] : null);

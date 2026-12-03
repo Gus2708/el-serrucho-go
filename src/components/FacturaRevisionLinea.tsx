@@ -243,6 +243,7 @@ export default function FacturaRevisionLinea(props: FacturaRevisionLineaProps): 
   const [corregir, setCorregir] = useState(false);
   const [mas, setMas] = useState(false);
   const [costoDraft, setCostoDraft] = useState<string | null>(null);
+  const [nombreDraft, setNombreDraft] = useState<string | null>(null);
   const codigo = efectiva.campos.codigoProveedor.valor;
   const confianza = efectiva.lecturaOcr?.confianza ?? null;
   const esManual = efectiva.numeroLinea === null;
@@ -771,12 +772,37 @@ function textoCatalogoAnterior(producto: Producto | null): string | null {
     );
   }
 
+  // Valid text is stored at once, like the selling price; a blank is never saved over the read name.
+  function cambiarNombre(texto: string): void {
+    setNombreDraft(texto);
+    const valor = texto.trim();
+    if (valor !== '') onEditar({ tipo: 'linea_escalar', lineaId, campo: 'descripcion', valor, motivo: 'Nombre corregido a mano' });
+  }
+
+  function renderNombreNuevo(): React.JSX.Element {
+    return (
+      <Seccion titulo="Nombre del producto nuevo">
+        <TextInput
+          testID={`${id}-nombre`}
+          accessibilityLabel="Nombre del producto nuevo"
+          value={nombreDraft ?? descripcion ?? ''}
+          onChangeText={cambiarNombre}
+          onBlur={() => setNombreDraft(null)}
+          maxLength={500}
+          multiline
+          style={[styles.nombreInput, { color: colors.text, borderColor: colors.border, backgroundColor: colors.surface }]}
+        />
+      </Seccion>
+    );
+  }
+
   function renderDetalle(): React.JSX.Element {
     return (
       <View testID={`${id}-detalle`} style={modo === 'detalle' ? [styles.tarjeta, { backgroundColor: colors.surface, borderColor: colors.primary }] : styles.detalle}>
         {modo === 'detalle' ? <Texto tone="primary">{titulo}</Texto> : null}
         {estado === 'revisar' && bloqueos.length > 0 ? bloqueos.map((texto, i) => <Texto key={i} small tone="danger">{`• ${texto}`}</Texto>) : null}
         {renderProducto()}
+        {esNuevo ? renderNombreNuevo() : null}
         {estado === 'falta_codigo' ? <Texto small tone="warning">Escanea o escribe el código de barras del producto nuevo: sin él no se puede preparar el borrador de compra.</Texto> : null}
         {esNuevo && props.capturaCodigo ? <FacturaCodigoBarrasNuevo key={props.capturaCodigo.contexto} {...props.capturaCodigo} id={id} codigoFactura={codigo} /> : null}
         {ivaIndicado ? null : <Texto testID={`${id}-iva-factura-aviso`} small tone="warning">Falta el IVA: indícalo una vez en &quot;IVA de la factura&quot;, arriba.</Texto>}
@@ -802,6 +828,7 @@ function textoCatalogoAnterior(producto: Producto | null): string | null {
           : null}
         {mas ? renderMasOpciones() : null}
         <Boton testID={`${id}-siguiente`} label="Siguiente producto" onPress={onSiguiente} />
+        {esManual ? null : <Boton testID={`${id}-excluir`} label="Eliminar producto mal leído" danger onPress={() => onEditar({ tipo: 'excluir_linea', lineaId, excluido: true })} />}
       </View>
     );
   }
@@ -869,6 +896,7 @@ const styles = StyleSheet.create({
   fieldLabel: { fontSize: scaleFont(11), lineHeight: scaleFont(16), fontFamily: 'JetBrainsMono_500Medium', textTransform: 'uppercase', letterSpacing: 0.3 },
   fieldReadonly: { height: 44, borderWidth: 1, borderRadius: 12, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center' },
   fieldReadonlyText: { fontSize: scaleFont(14), fontFamily: 'JetBrainsMono_700Bold' },
+  nombreInput: { minHeight: 44, borderWidth: 1, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8, fontSize: scaleFont(13), fontFamily: 'JetBrainsMono_500Medium' },
   fieldInput: {
     fontSize: scaleFont(14),
     fontFamily: 'JetBrainsMono_700Bold',

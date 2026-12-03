@@ -456,7 +456,7 @@ export default function FacturaRevisionView(props: FacturaRevisionViewProps): Re
     leer: (props.repository ?? facturaRevisionRepository).leerColisionesBarras,
   });
   const estados = contenido && calculo
-    ? contenido.lineas.map(linea => ({ lineaId: linea.lineaId, estado: estadoLinea(linea, calculo, verificaciones.get(linea.lineaId)) }))
+    ? contenido.lineas.filter(linea => !linea.excluido).map(linea => ({ lineaId: linea.lineaId, estado: estadoLinea(linea, calculo, verificaciones.get(linea.lineaId)) }))
     : [];
   const estadoPorLinea = new Map(estados.map(item => [item.lineaId, item.estado]));
   const lineasPorEscanear = estados.filter(item => item.estado === 'falta_codigo').map(item => item.lineaId);
@@ -1128,9 +1128,23 @@ export default function FacturaRevisionView(props: FacturaRevisionViewProps): Re
     );
   }
 
+  function renderExcluidos(): React.JSX.Element[] {
+    return (contenido?.lineas ?? []).filter(linea => linea.excluido).map(linea => {
+      const origen = control.extraccion?.lineas.find(l => l.numeroLinea === linea.origen?.numeroLinea);
+      const nombre = linea.correcciones.descripcion?.valor ?? origen?.descripcion ?? 'Sin descripción';
+      return (
+        <View key={linea.lineaId} testID={`revision-excluido-${linea.origen?.numeroLinea}`} style={styles.bloque}>
+          <Texto small tone="muted">{`Eliminado: #${linea.origen?.numeroLinea} ${nombre}`}</Texto>
+          <Boton testID={`revision-excluido-${linea.origen?.numeroLinea}-restaurar`} label="Restaurar" onPress={() => control.editar({ tipo: 'excluir_linea', lineaId: linea.lineaId, excluido: false })} />
+        </View>
+      );
+    });
+  }
+
   function renderAgregar(): React.JSX.Element {
     return (
       <>
+        {renderExcluidos()}
         <BotonDespliegue testID="revision-agregar-abrir" label="Agregar producto que no se leyó" abierto={agregarAbierto} onPress={() => setAgregarAbierto(actual => !actual)} />
         {agregarAbierto ? renderFormularioOmitido() : null}
       </>

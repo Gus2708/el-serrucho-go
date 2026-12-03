@@ -1191,3 +1191,33 @@ describe('captured physical barcode edit', () => {
     expect(validarContenidoRevision(set.contenido, ext)).toMatchObject({ ok: true });
   });
 });
+
+describe('excluir un renglon mal leido', () => {
+  const ext = extraccion([linea(1), linea(2)]);
+  const base = () => {
+    const creada = crearRevisionDesdeExtraccion(ext, EXTRACCION_ID, ids());
+    if (!creada.ok) throw new Error('fixture');
+    return creada.contenido;
+  };
+
+  it('keeps the source line, drops it from the calculation and restores it', () => {
+    const previo = base();
+    const lineaId = previo.lineas[0].lineaId;
+    const sin = aplicar(previo, ext, { tipo: 'excluir_linea', lineaId, excluido: true });
+    expect(sin.lineas).toHaveLength(2);
+    expect(sin.lineas[0].excluido).toBe(true);
+    expect(validarContenidoRevision(sin, ext).ok).toBe(true);
+    const calculo = calcularRevision({ extraccion: ext, contenido: sin });
+    expect(calculo.lineas.map(l => l.numeroLinea)).toEqual([2]);
+    expect(calculo.bloqueos.some(b => b.lineaId === lineaId)).toBe(false);
+    expect(aplicar(sin, ext, { tipo: 'excluir_linea', lineaId, excluido: false })).toEqual(previo);
+  });
+
+  it('refuses to exclude the last line or a manual one', () => {
+    const previo = base();
+    const sin = aplicar(previo, ext, { tipo: 'excluir_linea', lineaId: previo.lineas[0].lineaId, excluido: true });
+    expect(aplicarEdicion(sin, ext, { tipo: 'excluir_linea', lineaId: previo.lineas[1].lineaId, excluido: true }).ok).toBe(false);
+    const conManual = aplicar(previo, ext, { tipo: 'agregar_linea_manual', correcciones: { descripcion: { valor: 'Flete', motivo: 'Impreso a mano' } } });
+    expect(aplicarEdicion(conManual, ext, { tipo: 'excluir_linea', lineaId: conManual.lineas[2].lineaId, excluido: true }).ok).toBe(false);
+  });
+});

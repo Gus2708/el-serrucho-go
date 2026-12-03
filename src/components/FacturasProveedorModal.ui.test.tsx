@@ -9,6 +9,8 @@ import {
   OWNER_B,
   asyncStorage,
   backend,
+  pressAlertButton,
+  settle,
   renderWithProviders,
   resetBackend,
   spyOnAlert,
@@ -206,5 +208,42 @@ describe('lista de facturas: borradores locales primero', () => {
     // Waiting for the pending draft proves the list loaded; the acknowledged one must be absent from it.
     expect(await screen.findByTestId(`factura-borrador-${DRAFT_2}`)).toBeTruthy();
     expect(screen.queryByTestId(`factura-borrador-${DRAFT_1}`)).toBeNull();
+  });
+});
+
+describe('lista de facturas: eliminar', () => {
+  it('asks first, then deletes the saved invoice and its file', async () => {
+    backend.tables.list = [serverInvoice(SERVER_1, 'S-9')];
+    backend.rpc.mockImplementation(async () => ({ data: ['owner/factura/doc.jpg'], error: null, status: 200 }));
+    renderModal();
+    fireEvent.press(await screen.findByTestId(`factura-eliminar-${SERVER_1}`));
+    expect(backend.rpc).not.toHaveBeenCalled();
+    backend.tables.list = [];
+    await pressAlertButton(alert, 'Eliminar');
+    await settle();
+    expect(backend.rpc).toHaveBeenCalledWith('eliminar_factura_proveedor', { p_factura_id: SERVER_1 });
+    expect(backend.bucket.remove).toHaveBeenCalledWith(['owner/factura/doc.jpg']);
+    expect(screen.queryByTestId(`factura-servidor-${SERVER_1}`)).toBeNull();
+  });
+
+  it('removes a device draft the server never had', async () => {
+    await leaveDraft(OWNER_A, DRAFT_1, 'A-1');
+    backend.rpc.mockImplementation(async () => ({ data: null, error: { code: 'P0002', message: 'factura_no_encontrada' }, status: 400 }));
+    renderModal();
+    fireEvent.press(await screen.findByTestId(`factura-eliminar-${DRAFT_1}`));
+    await pressAlertButton(alert, 'Eliminar');
+    await settle();
+    expect(screen.queryByTestId(`factura-borrador-${DRAFT_1}`)).toBeNull();
+  });
+
+  it('says why an invoice with a purchase draft is not deleted', async () => {
+    backend.tables.list = [serverInvoice(SERVER_1, 'S-9')];
+    backend.rpc.mockImplementation(async () => ({ data: null, error: { code: 'PL409', message: 'factura_con_compra' }, status: 409 }));
+    renderModal();
+    fireEvent.press(await screen.findByTestId(`factura-eliminar-${SERVER_1}`));
+    await pressAlertButton(alert, 'Eliminar');
+    await settle();
+    expect(screen.getByText(/ya generó un borrador de compra/)).toBeTruthy();
+    expect(screen.getByTestId(`factura-servidor-${SERVER_1}`)).toBeTruthy();
   });
 });

@@ -262,7 +262,7 @@ describe('compatibilidad con los llamadores existentes', () => {
     expect(typeof useFacturaRecord).toBe('function');
     expect(typeof useFacturasList).toBe('function');
     expect(Object.keys(facturaRepository).sort()).toEqual(
-      ['abrir', 'guardar', 'limpiarHuerfano', 'listar', 'subirDocumento', 'urlDocumento'],
+      ['abrir', 'eliminar', 'guardar', 'limpiarHuerfano', 'listar', 'subirDocumento', 'urlDocumento'],
     );
   });
 });

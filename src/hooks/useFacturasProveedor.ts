@@ -144,6 +144,27 @@ export function useFacturaRecord(facturaId: string | null): UseQueryResult<Factu
   });
 }
 
+export interface EliminarFacturaInput {
+  facturaId: string;
+  /** Local draft of the same invoice, retired once the server no longer has it. */
+  borrador?: FacturaLocalRecord;
+}
+
+export function useEliminarFactura(): UseMutationResult<void, Error, EliminarFacturaInput> {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({ facturaId, borrador }: EliminarFacturaInput) => {
+      await facturaRepository.eliminar(facturaId);
+      if (!borrador) return;
+      const seq = facturaLocalStore.nextSeq(borrador.uid, facturaId);
+      const written = await facturaLocalStore.write({ ...borrador, seq, dirty: false, intent: null, tombstone: true });
+      if (written.status === 'error') throw written.error;
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: facturasQueryKey }),
+  });
+}
+
 export function useGuardarFactura(): UseMutationResult<SaveOutcome, Error, SaveInput> {
   const queryClient = useQueryClient();
   const context: SaveContext = { repo: facturaRepository, newKey: newUuid };

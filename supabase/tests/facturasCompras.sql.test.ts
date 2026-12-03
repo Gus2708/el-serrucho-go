@@ -95,6 +95,7 @@ async function initDb(withBinding: boolean, withOrigin = withBinding): Promise<P
   if (withBinding) await database.exec(migrationSql('_facturas_proveedores_compras.sql'));
   if (withBinding) await database.exec(migrationSql('_materializar_compra_factura.sql'));
   if (withOrigin) await database.exec(migrationSql('_invoice_writeback_origin.sql'));
+  if (withBinding) await database.exec(migrationSql('_eliminar_factura_proveedor.sql'));
   for (const [id, role, active] of [
     [ADMIN, 'admin', true],
     [OTHER_ADMIN, 'admin', true],
@@ -700,6 +701,32 @@ describe('facturas_proveedores_compras', () => {
       await expectRejected(asTableOwner, () => db.query('delete from public.facturas_proveedores where id = $1', [a.facturaId]), '23001');
       await expectRejected(asTableOwner, () => db.query('delete from public.facturas_proveedores_revisiones where factura_id = $1', [a.facturaId]), '55000');
       await expectRejected(asTableOwner, () => db.query('delete from public.compras_app where id = $1', [res.compra_id]), '23001');
+    });
+
+    it('lets only the owner delete an unlinked invoice, with its revisions, and refuses a linked one', async () => {
+      const call = (id: string) => attempt(db, 'select public.eliminar_factura_proveedor($1::uuid) as r', [id]);
+      const count = async (id: string) => {
+        await actAsOwner(db);
+        const r = await db.query<{ n: number }>(
+          'select (select count(*) from public.facturas_proveedores where id = $1) + (select count(*) from public.facturas_proveedores_revisiones where factura_id = $1) + (select count(*) from public.facturas_proveedores_extracciones where factura_id = $1) as n',
+          [id]
+        );
+        return Number(r.rows[0].n);
+      };
+
+      const free = await approved();
+      await actAs(db, OTHER_ADMIN, true);
+      expect(await call(free.facturaId)).toMatchObject({ ok: false, code: '42501' });
+      await actAs(db, ADMIN, true);
+      const deleted = await call(free.facturaId);
+      expect(deleted.ok && deleted.rows[0].r).toHaveLength(1);
+      expect(await count(free.facturaId)).toBe(0);
+
+      const linked = await approved();
+      await prepare(linked);
+      await actAs(db, ADMIN, true);
+      expect(await call(linked.facturaId)).toMatchObject({ ok: false, code: 'PL409' });
+      expect(await count(linked.facturaId)).toBe(3);
     });
 
     it('enforces one purchase per invoice and one invoice per purchase', async () => {
