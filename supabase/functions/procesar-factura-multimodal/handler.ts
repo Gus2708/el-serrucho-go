@@ -614,7 +614,7 @@ function normalizeSafeExtractionQuirks(raw: unknown): unknown {
     parseContract: deps.parseContract || parseWithQuirkTolerance,
     fetchFn,
     signal: activeSignal,
-    timeoutMs: validation.mime === 'application/pdf' ? 120000 : 60000,
+    timeoutMs: validation.mime === 'application/pdf' ? 140000 : 100000,
   });
 
   if (!extractionOutcome.ok) {

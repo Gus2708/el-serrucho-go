@@ -219,8 +219,11 @@ describe('OpenRouter Protocol & Schema Slice', () => {
       const body = built.body;
       expect(body.model).toBe(PROVISIONAL_EXTRACTION_MODEL);
       expect(body.model).toBe('google/gemini-3-flash-preview');
-      expect(body.max_tokens).toBe(16384);
-      expect(body.temperature).toBe(0.0);
+      expect(body.max_tokens).toBe(32768);
+      expect(body).not.toHaveProperty('temperature');
+      expect(body.reasoning).toEqual({ effort: 'high' });
+      expect(SYSTEM_EXTRACTION_PROMPT).toContain('ROW ENUMERATION');
+      expect(SYSTEM_EXTRACTION_PROMPT).toContain('SELF-CHECK BEFORE ANSWERING');
       expect(body.plugins).toEqual([{ id: 'file-parser', pdf: { engine: 'native' } }]);
       expect(SYSTEM_EXTRACTION_PROMPT).toContain('NEVER extrapolate');
 
@@ -256,7 +259,7 @@ describe('OpenRouter Protocol & Schema Slice', () => {
       expect(built.ok).toBe(true);
       if (!built.ok) return;
 
-      expect(built.body.max_tokens).toBe(8192);
+      expect(built.body.max_tokens).toBe(32768);
       expect(built.body.plugins).toBeUndefined();
       const parts = built.body.messages[0].content as any;
       expect(parts[1].type).toBe('image_url');

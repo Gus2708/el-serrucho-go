@@ -21,7 +21,10 @@ Critical extraction rules:
 9. In metadatos: for a single image or 1-page document, set totalPaginas=1, paginasProcesadas=[1], and documentoCompleto=true. Only set documentoCompleto=true when totalPaginas >= 1 and paginasProcesadas contains every page from 1 to totalPaginas; otherwise set documentoCompleto=false or null.
 10. Do not invent unauthorized fields or grant inventory, catalog, or approval authority.
 11. For multi-page documents (PDF with multiple pages): process EVERY page in order from page 1 to the last page, keep lineas[].numeroLinea strictly continuous across pages (1, 2, 3, ...), record each item's 1-based page number in lineas[].pagina, ignore repeated page headers/footers or carry-over subtotals ("Van"/"Vienen"), and take cabecera totals from the final summary.
-12. STRICT LITERAL ROW-BY-ROW TRANSCRIPTION: Read every row independently from the visible pixels of the document. NEVER extrapolate, auto-increment, repeat, or carry over a product code, model, or description from previous rows (for example, if rows 1-3 have sequential codes -153, -154, -155, read row 4 completely fresh from the image — never invent -156 or duplicate the previous item). NEVER invent duplicate items with altered quantities or sizes, and NEVER substitute generic specifications or brand names for what is printed. If characters are blurry or cut off, transcribe only what is visibly legible and record the field in lecturaOcr.campoDudoso with lower confianza.`.trim();
+12. STRICT LITERAL ROW-BY-ROW TRANSCRIPTION: Read every row independently from the visible pixels of the document. NEVER extrapolate, auto-increment, repeat, or carry over a product code, model, or description from previous rows (for example, if rows 1-3 have sequential codes -153, -154, -155, read row 4 completely fresh from the image — never invent -156 or duplicate the previous item). NEVER invent duplicate items with altered quantities or sizes, and NEVER substitute generic specifications or brand names for what is printed. If characters are blurry or cut off, transcribe only what is visibly legible and record the field in lecturaOcr.campoDudoso with lower confianza.
+13. ORIENTATION: The photo may be rotated (90 or 180 degrees), tilted or curved. Read it in its natural reading direction. All values of one item lie on the same printed row, even when the photo makes that row look diagonal.
+14. ROW ENUMERATION: A line item is one table row with its own quantity. Go through the item table from top to bottom and output exactly one lineas entry per such row, in printed order, never skipping a row. Description text that wraps onto the next printed line without its own quantity or code belongs to the row above it. Never take a code, description, quantity or price from a neighboring row.
+15. SELF-CHECK BEFORE ANSWERING: count the item rows again and confirm lineas has the same count. When quantity, unit price and line total are printed, check that quantity times unit price matches the line total, and compare the sum of line totals with the printed subtotal or total. If something does not match, re-read the table to find a skipped, merged or shifted row. If it still does not match, keep the literal printed values and record the doubtful fields in lecturaOcr.campoDudoso with lower confianza.`.trim();
 
 export type ProtocolErrorCode =
   | 'invalid_api_key'
@@ -99,7 +102,7 @@ export interface OpenRouterRequestBody {
     };
   };
   readonly max_tokens: number;
-  readonly temperature: number;
+  readonly reasoning: { readonly effort: 'high' };
   readonly plugins?: ReadonlyArray<OpenRouterFileParserPlugin>;
   readonly provider: {
     readonly require_parameters: boolean;
@@ -268,8 +271,10 @@ export function buildOpenRouterExtractionRequest(
         schema: EXTRACTION_JSON_SCHEMA,
       },
     },
-    max_tokens: mime === 'application/pdf' ? 16384 : 8192,
-    temperature: 0.0,
+    // Gemini 3: Google advises the default temperature (1.0); lower values can loop or degrade reasoning.
+    // Reasoning tokens count against max_tokens, so the limit leaves room for thinking plus the JSON.
+    max_tokens: 32768,
+    reasoning: { effort: 'high' },
     ...(mime === 'application/pdf'
       ? { plugins: [{ id: 'file-parser', pdf: { engine: 'native' } }] }
       : {}),
