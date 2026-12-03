@@ -712,7 +712,7 @@ export default function FacturaRevisionView(props: FacturaRevisionViewProps): Re
       if (error) throw error;
       if (!data || !Number.isSafeInteger(data.compraId)) throw new Error('El servidor no devolvió una compra vinculada válida.');
       await reanudarBorradorCompra(data.compraId);
-      notify('Borrador de compra listo', 'La compra vinculada quedó editable. La emisión requiere una acción explícita y está bloqueada por la regla de inventario pendiente.');
+      notify('Borrador de compra listo', 'La compra vinculada quedó editable. Revísala y emítela desde Compra.');
     } catch (error) {
       notify('No se pudo preparar la compra', error instanceof Error ? error.message : 'Error desconocido.');
     } finally {
@@ -1393,7 +1393,7 @@ export default function FacturaRevisionView(props: FacturaRevisionViewProps): Re
           {motivoAbierto || motivoGuardado !== '' ? (
             <Entrada testID="revision-motivo-guardado" label="Motivo de esta revisión (opcional)" value={motivoGuardado} onChangeText={setMotivoGuardado} />
           ) : null}
-          <Texto small tone="muted">Se crea un borrador en Compras que puedes editar. Nada cambia el inventario todavía; la emisión de compras importadas sigue bloqueada.</Texto>
+          <Texto small tone="muted">Se crea un borrador en Compras que puedes editar. Nada cambia el inventario todavía; se registra en Hybrid solo cuando la emitas.</Texto>
         </Tarjeta>
 
         {renderDetallesCompra(calculo)}

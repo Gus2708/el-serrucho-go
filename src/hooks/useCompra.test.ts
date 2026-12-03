@@ -32,6 +32,7 @@ jest.mock('./useColisionesCodigo', () => ({
 
 import { useCompra, CompraDraftItem } from './useCompra';
 import { supabase } from '../lib/supabase';
+import { reanudarBorradorCompra } from './useBorradores';
 
 describe('useCompra autosave draft', () => {
   const sampleItem: CompraDraftItem = {
@@ -55,20 +56,13 @@ describe('useCompra autosave draft', () => {
     useCompra.getState().clear();
   });
 
-  it('blocks invoice-linked draft submission before any purchase writes', async () => {
-    useCompra.getState().loadBorrador({
-      borradorId: 31,
-      titulo: 'Factura F-31',
-      proveedorCodigo: 'PRV-01',
-      proveedorNombre: 'FLORIPAINT',
-      nota: '',
-      numeroDocumento: 'F-31',
-      items: [sampleItem],
-      facturaVinculada: true,
-    });
+  it('refuses to reload an already emitted purchase into the builder', async () => {
+    jest.mocked(supabase.from).mockReturnValueOnce({
+      select: () => ({ eq: () => ({ single: async () => ({ data: { id: 31, status: 'emitido' }, error: null }) }) }),
+    } as never);
 
-    await expect(useCompra.getState().submit('user-123')).rejects.toThrow('regla de inventario');
-    expect(supabase.from).not.toHaveBeenCalled();
+    await expect(reanudarBorradorCompra(31)).rejects.toThrow('ya fue emitida');
+    expect(useCompra.getState().items).toHaveLength(0);
   });
 
   it('does not autosave if items list is empty', async () => {

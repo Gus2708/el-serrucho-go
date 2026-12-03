@@ -439,9 +439,6 @@ export const useCompra = create<CompraStore>()((set, get) => ({
   },
 
   submit: async (userId: string) => {
-    if (get().facturaVinculada) {
-      throw new Error('La emision de esta compra vinculada sigue bloqueada hasta resolver la regla de inventario de facturas.');
-    }
     if (isDemoActive()) {
       get().clear();
       return { compraId: 888 };

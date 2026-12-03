@@ -126,11 +126,11 @@ describe('ComprasView invoice entry gate', () => {
     const r = await mount();
     expect(r.queryByLabelText('Facturas de proveedor')).toBeNull();
   });
-  it('keeps an invoice-linked draft editable but blocks the unsafe submit path', async () => {
+  it('lets an invoice-linked draft be submitted like a manual one', async () => {
     mockFacturaVinculada = true;
     const r = await mount();
-    expect(r.getByTestId('factura-submit-block')).toBeTruthy();
-    expect(r.getByTestId('compra-submit').props.accessibilityState.disabled).toBe(true);
+    expect(r.queryByTestId('factura-submit-block')).toBeNull();
+    expect(r.getByTestId('compra-submit').props.accessibilityState.disabled).toBe(false);
     const nameScroll = r.getByTestId('compra-item-name-scroll');
     expect(nameScroll.props.horizontal).toBe(true);
     expect(nameScroll.props.showsHorizontalScrollIndicator).toBe(false);

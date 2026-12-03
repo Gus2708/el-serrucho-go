@@ -1457,3 +1457,40 @@ describe('facturas_proveedores_compras', () => {
     });
   });
 });
+
+describe('invoice purchase emission (20261204000000)', () => {
+  beforeAll(async () => {
+    db = await initDb(true);
+    await db.exec(migrationSql('_factura_compra_emision.sql'));
+  });
+
+  afterAll(async () => {
+    await db.close();
+  });
+
+  it('emits once, lets the backend record results, and only reopens a failed purchase', async () => {
+    const a = await approved();
+    const id = (await prepare(a)).compra_id as number;
+    const addItem = () => db.query("insert into public.compras_app_items (compra_id, codigo_producto, cantidad, costo, precio) values ($1, 'SKU-1', 1, 1, 2)", [id]);
+    const emit = () => db.query("update public.compras_app set proveedor_codigo = 'P-1', status = 'emitido', backend_status = 'pendiente' where id = $1", [id]);
+
+    await actAs(db, a.owner, true);
+    await addItem();
+    await emit();
+    await expectRejected(as(ADMIN), emit, '55000', 'compra_factura_bloqueada');
+    await expectRejected(as(ADMIN), addItem, '55000', 'compra_factura_bloqueada');
+    await expectRejected(as(ADMIN), () => db.query('delete from public.compras_app_items where compra_id = $1', [id]), '55000', 'compra_factura_bloqueada');
+
+    await actAsServiceRole(db);
+    await db.query("update public.compras_app set backend_status = 'error' where id = $1", [id]);
+
+    await actAs(db, a.owner, true);
+    await db.query('delete from public.compras_app_items where compra_id = $1', [id]);
+    await addItem();
+    await emit();
+
+    await actAsServiceRole(db);
+    await db.query("update public.compras_app set backend_status = 'completado' where id = $1", [id]);
+    await expectRejected(as(ADMIN), emit, '55000', 'compra_factura_bloqueada');
+  });
+});

@@ -1801,13 +1801,13 @@ describe('guided review: Compra', () => {
     expect(textoDeId('revision-accion-razon')).toBe('Completa los datos que faltan para crear la compra.');
   });
 
-  it('keeps the POS projection and the printed-vs-calculated differences behind "Detalles técnicos", while the emission stays announced as blocked', async () => {
+  it('keeps the POS projection and the printed-vs-calculated differences behind "Detalles técnicos", while saying nothing reaches Hybrid until emitted', async () => {
     const repo = fakeRepo();
     await revisarLeido(repo);
     await confirmEverything();
     irAEtapa('compra');
     expect(etapaActual()).toBe('compra');
-    expect(screen.getByText(/la emisión de compras importadas sigue bloqueada/)).toBeTruthy();
+    expect(screen.getByText(/se registra en Hybrid solo cuando la emitas/)).toBeTruthy();
     expect(aqui('revision-pos')).toBe(false);
     expect(aqui('revision-impacto-hybrid')).toBe(false);
     await pulsarYa('revision-detalles-tecnicos');

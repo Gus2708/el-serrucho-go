@@ -121,7 +121,7 @@ export async function reanudarBorradorPedido(id: number): Promise<void> {
 
 /** Carga el borrador en el armador de compras y lo deja listo para continuar. */
 export async function reanudarBorradorCompra(id: number): Promise<void> {
-  const baseCols = 'id, titulo, proveedor_codigo, proveedor_nombre, nota, numero_documento';
+  const baseCols = 'id, titulo, proveedor_codigo, proveedor_nombre, nota, numero_documento, status';
   const primary = await supabase
     .from('compras_app')
     .select(`${baseCols}, descuentos_generales`)
@@ -135,6 +135,7 @@ export async function reanudarBorradorCompra(id: number): Promise<void> {
     proveedor_nombre: string | null;
     nota: string | null;
     numero_documento: string | null;
+    status?: string;
     descuentos_generales?: unknown;
   } | null = primary.data;
   let error = primary.error;
@@ -150,6 +151,8 @@ export async function reanudarBorradorCompra(id: number): Promise<void> {
   }
 
   if (error || !data) throw error ?? new Error('Borrador no encontrado.');
+  // Reloading an emitted purchase into the builder would let it be registered twice.
+  if (data.status === 'emitido') throw new Error('Esta compra ya fue emitida. Revísala en Historial.');
 
   const items = await fetchCompraItemsForEdit(id);
   const { data: binding, error: bindingError } = await supabase

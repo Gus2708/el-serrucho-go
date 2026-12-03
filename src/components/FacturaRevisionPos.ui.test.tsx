@@ -284,7 +284,7 @@ describe('Impacto en Hybrid (read-only view)', () => {
     expect(textOf('revision-impacto-sku-SKU-1-base-hipotetica')).toBe('Base hipotética POS sin IVA (costo × cantidad de compra documental, no es deuda observada): $10.00');
     expect(textOf('revision-impacto-sku-SKU-1-diferencia')).toBe('Diferencia (documental − hipotética): $0.00');
     expect(textOf('revision-impacto-total-documental')).toBe('Total documental con impuestos (revisión): $11.60');
-    expect(textOf('revision-impacto-emision')).toBe('Emisión importada bloqueada');
+    expect(textOf('revision-impacto-emision')).toBe('Puntos sin comprobar en Hybrid');
     expect(textOf('revision-impacto-bloqueos')).toMatch(/precisión y el redondeo del POS no están verificados/);
     expect(textOf('revision-impacto-bloqueos')).toMatch(/SKU-1: .*ajuste previo.*secuencia.*idempotencia.*recuperación probadas/);
     expect(textOf('revision-impacto-bloqueos')).not.toMatch(/cambia la base/);
@@ -302,7 +302,7 @@ describe('Impacto en Hybrid (read-only view)', () => {
     expect(textOf('revision-impacto-sku-SKU-1-envio')).toBe('Cantidad de compra (documental): 10');
     expect(textOf('revision-impacto-sku-SKU-1-esperada')).toBe('Existencia esperada tras la compra: 15');
     expect(textOf('revision-impacto-sku-SKU-1-diferencia')).toBe('Diferencia (documental − hipotética): $0.00');
-    expect(textOf('revision-impacto-emision')).toBe('Emisión importada bloqueada');
+    expect(textOf('revision-impacto-emision')).toBe('Puntos sin comprobar en Hybrid');
   });
 
   it('shows the stock as pending, never as zero, until the read settles', async () => {
@@ -333,7 +333,7 @@ describe('Impacto en Hybrid (read-only view)', () => {
     expect(textOf('revision-impacto-sku-SKU-1-ajuste')).toBe('Ajuste previo de existencia (separado de la compra): desconocido');
     expect(textOf('revision-impacto-sku-SKU-1-envio')).toBe('Cantidad de compra (documental): desconocida');
     expect(textOf('revision-impacto-bloqueos')).toMatch(/no se pudo leer la existencia/i);
-    expect(textOf('revision-impacto-emision')).toBe('Emisión importada bloqueada');
+    expect(textOf('revision-impacto-emision')).toBe('Puntos sin comprobar en Hybrid');
     await settle();
     expect(leer).toHaveBeenCalledTimes(1);
   });
@@ -344,7 +344,7 @@ describe('Impacto en Hybrid (read-only view)', () => {
 
     expect(textOf('revision-impacto-sin-proyeccion')).toMatch(/revisión tiene bloqueos/);
     expect(textOf('revision-impacto-oculto')).toMatch(/Importe oculto/);
-    expect(textOf('revision-impacto-emision')).toBe('Emisión importada bloqueada');
+    expect(textOf('revision-impacto-emision')).toBe('Puntos sin comprobar en Hybrid');
     expect(maybeId('revision-impacto-sku-SKU-1-cantidad')).toBeNull();
     expect(maybeId('revision-impacto-total-documental')).toBeNull();
     const joined = visibleStrings().join('\n');

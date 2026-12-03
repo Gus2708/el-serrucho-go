@@ -100,7 +100,7 @@ export default function FacturaRevisionPos({ representacion, estadoExistencias, 
         </>
       )}
 
-      <Texto testID="revision-impacto-emision" tone="warning">Emisión importada bloqueada</Texto>
+      <Texto testID="revision-impacto-emision" tone="warning">Puntos sin comprobar en Hybrid</Texto>
       <View testID="revision-impacto-bloqueos" style={styles.lista}>
         {representacion.emisionImportada.bloqueos.map((bloqueo, i) => (
           <Texto key={i} small tone="warning">{textoBloqueo(bloqueo)}</Texto>
