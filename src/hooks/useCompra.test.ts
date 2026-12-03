@@ -56,6 +56,19 @@ describe('useCompra autosave draft', () => {
     useCompra.getState().clear();
   });
 
+  it('uppercases and cleans new products only, leaving catalog products as they are', () => {
+    useCompra.getState().loadBorrador({
+      borradorId: 7, titulo: '', proveedorCodigo: 'PRV-01', proveedorNombre: 'X', nota: '', numeroDocumento: '',
+      items: [
+        { ...sampleItem, codigo_producto: 'p-002 a', descripcion: 'Alicate pinza 6" Exxel™', referencia: '46-010 b', es_nuevo: true },
+        { ...sampleItem, descripcion: 'Pintura caucho' },
+      ],
+    });
+    const [nuevo, existente] = useCompra.getState().items;
+    expect(nuevo).toMatchObject({ codigo_producto: 'P-002A', descripcion: 'ALICATE PINZA 6" EXXEL', referencia: '46-010 B' });
+    expect(existente).toMatchObject({ codigo_producto: 'P-001', descripcion: 'Pintura caucho' });
+  });
+
   it('refuses to reload an already emitted purchase into the builder', async () => {
     jest.mocked(supabase.from).mockReturnValueOnce({
       select: () => ({ eq: () => ({ single: async () => ({ data: { id: 31, status: 'emitido' }, error: null }) }) }),

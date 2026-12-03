@@ -24,7 +24,8 @@ import { supabase, Producto } from '../lib/supabase';
 import type { Proveedor } from '../hooks/useProveedores';
 import { useCompra, CompraDraftItem } from '../hooks/useCompra';
 import { borradoresQueryKey } from '../hooks/useBorradores';
-import { normalizeSearchTerm, buildBarcodeSearchVariants } from '../hooks/useProductos';
+import { buildBarcodeSearchVariants } from '../hooks/useProductos';
+import { codigoHybrid, textoHybrid } from '../lib/textoHybrid';
 import { useExistencias, faltantePorNegativo } from '../hooks/useExistencias';
 import { useColisionesCodigo, describirColision, ColisionCodigo } from '../hooks/useColisionesCodigo';
 import { useUserRole, isPrivilegedRole } from '../hooks/useUserRole';
@@ -1017,7 +1018,7 @@ function CompraItemCard({
                 <TextInput
                   style={[styles.itemNameInput, { color: colors.text }]}
                   value={item.descripcion}
-                  onChangeText={v => onUpdate({ descripcion: v.toUpperCase() })}
+                  onChangeText={v => onUpdate({ descripcion: textoHybrid(v) })}
                   autoCapitalize="characters"
                   maxLength={DESCRIPCION_MAX}
                 />
@@ -1485,7 +1486,7 @@ function ProductoNuevoModal({
                   placeholder="Código del producto"
                   placeholderTextColor={colors.textDim}
                   value={codigo}
-                  onChangeText={v => setCodigo(normalizeSearchTerm(v))}
+                  onChangeText={v => setCodigo(codigoHybrid(v))}
                   autoCapitalize="characters"
                   autoComplete="off"
                   autoCorrect={false}
@@ -1543,7 +1544,7 @@ function ProductoNuevoModal({
                 placeholder="Descripción del producto"
                 placeholderTextColor={colors.textDim}
                 value={descripcion}
-                onChangeText={v => setDescripcion(normalizeSearchTerm(v))}
+                onChangeText={v => setDescripcion(textoHybrid(v))}
                 autoCapitalize="characters"
                 maxLength={DESCRIPCION_MAX}
                 autoComplete="off"
@@ -1560,7 +1561,7 @@ function ProductoNuevoModal({
                   placeholder="Referencia del proveedor"
                   placeholderTextColor={colors.textDim}
                   value={referencia}
-                  onChangeText={v => setReferencia(normalizeSearchTerm(v))}
+                  onChangeText={v => setReferencia(textoHybrid(v))}
                   autoCapitalize="characters"
                   autoComplete="off"
                   autoCorrect={false}
@@ -1733,8 +1734,8 @@ function ProductoNuevoModal({
         visible={scannerTarget !== null}
         onClose={() => setScannerTarget(null)}
         onScan={(data) => {
-          if (scannerTarget === 'codigo') setCodigo(data);
-          else if (scannerTarget === 'referencia') setReferencia(data);
+          if (scannerTarget === 'codigo') setCodigo(codigoHybrid(data));
+          else if (scannerTarget === 'referencia') setReferencia(textoHybrid(data));
           setScannerTarget(null);
         }}
       />

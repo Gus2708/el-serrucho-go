@@ -12,6 +12,7 @@ import {
   normalizarDescuentos,
   resolverDescuentosEfectivos,
 } from '../lib/compraDescuentos';
+import { codigoHybrid, textoHybrid } from '../lib/textoHybrid';
 
 export interface CompraDraftItem {
   codigo_producto:            string;
@@ -90,6 +91,23 @@ interface CompraStore {
  * Recalculates an item's net `costo` from its preserved `costo_lista` and effective
  * discounts (item + general unless excluded) without ever double-discounting.
  */
+/**
+ * A new product's code, description and reference follow Hybrid's text rules. Existing products keep the
+ * catalog values: they are looked up by code and never rewritten. The code is left alone while editing,
+ * because it is the item's key in the builder.
+ */
+export function normalizarTextoNuevo(item: CompraDraftItem, opciones: { final?: boolean; codigo?: boolean } = {}): CompraDraftItem {
+  if (!item.es_nuevo) return item;
+  const final = opciones.final ?? false;
+  const referencia = item.referencia === null ? null : textoHybrid(item.referencia, final);
+  return {
+    ...item,
+    codigo_producto: opciones.codigo === false ? item.codigo_producto : codigoHybrid(item.codigo_producto),
+    descripcion:     textoHybrid(item.descripcion, final),
+    referencia:      final && referencia === '' ? null : referencia,
+  };
+}
+
 export function normalizarItemConDescuento(
   item: CompraDraftItem,
   descuentosGenerales: readonly number[],
@@ -146,8 +164,9 @@ export const useCompra = create<CompraStore>()((set, get) => ({
     });
   },
 
-  addItem: (item) => {
+  addItem: (raw) => {
     const { items, descuentosGenerales } = get();
+    const item = normalizarTextoNuevo(raw);
     const existing = items.find(i => i.codigo_producto === item.codigo_producto);
     if (existing) {
       // Va al final de la lista: la vista muestra los ítems del más reciente al
@@ -181,9 +200,9 @@ export const useCompra = create<CompraStore>()((set, get) => ({
             : updates.costo !== undefined
               ? updates.costo
               : (i.costo_lista ?? i.costo);
-        return normalizarItemConDescuento(
-          { ...i, ...updates, costo_lista: costoLista },
-          descuentosGenerales,
+        return normalizarTextoNuevo(
+          normalizarItemConDescuento({ ...i, ...updates, costo_lista: costoLista }, descuentosGenerales),
+          { codigo: false },
         );
       }),
     });
@@ -211,7 +230,7 @@ export const useCompra = create<CompraStore>()((set, get) => ({
       titulo:              '',
       numeroDocumento:     draft.numeroDocumento,
       descuentosGenerales,
-      items:               draft.items.map(i => normalizarItemConDescuento(i, descuentosGenerales)),
+      items:               draft.items.map(i => normalizarItemConDescuento(normalizarTextoNuevo(i), descuentosGenerales)),
     });
   },
 
@@ -229,7 +248,7 @@ export const useCompra = create<CompraStore>()((set, get) => ({
       titulo:              draft.titulo,
       numeroDocumento:     draft.numeroDocumento,
       descuentosGenerales,
-      items:               draft.items.map(i => normalizarItemConDescuento(i, descuentosGenerales)),
+      items:               draft.items.map(i => normalizarItemConDescuento(normalizarTextoNuevo(i), descuentosGenerales)),
     });
   },
 
@@ -705,11 +724,11 @@ function buildItemRows(
   includeDiscountMetadata: boolean,
 ): Record<string, unknown>[] {
   return items.map(raw => {
-    const item = normalizarItemConDescuento(raw, descuentosGenerales);
+    const item = normalizarTextoNuevo(normalizarItemConDescuento(raw, descuentosGenerales), { final: true });
     const base: Record<string, unknown> = {
       compra_id:       compraId,
       codigo_producto: item.codigo_producto,
-      descripcion:     item.es_nuevo ? item.descripcion.toUpperCase() : item.descripcion,
+      descripcion:     item.descripcion,
       cantidad:        item.cantidad,
       costo:           item.costo,
       precio:          item.precio,
