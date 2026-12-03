@@ -404,6 +404,8 @@ export default function FacturaRevisionView(props: FacturaRevisionViewProps): Re
     cuerpoRef.current?.scrollTo({ y: 0, animated: false });
   }, [etapa]);
 
+  const { efectiva, calculo, contenido } = control;
+
   // Another invoice is another review: nothing of the previous one (stage, open line, filter) carries over.
   useEffect(() => {
     setEtapaInterna('leer');
@@ -417,7 +419,6 @@ export default function FacturaRevisionView(props: FacturaRevisionViewProps): Re
     lineaPorMostrar.current = null;
   }, [facturaId, contenido?.extraccion_id]);
 
-  const { efectiva, calculo, contenido } = control;
   useEffect(() => {
     const origen = lecturaPedida.current;
     if (!origen || control.ocupado !== null) return;

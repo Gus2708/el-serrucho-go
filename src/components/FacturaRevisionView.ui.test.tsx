@@ -1555,6 +1555,13 @@ describe('guided review: stage control', () => {
 });
 
 describe('guided review: Productos', () => {
+  it('hides the inventory matching skeleton once the candidates arrive', async () => {
+    const repo = fakeRepo();
+    await revisarLeido(repo);
+    await aProductos();
+    expect(aqui('revision-skeleton-matching')).toBe(false);
+  });
+
   it('shows what each line still needs and counts the ready ones as the decisions are made', async () => {
     const repo = fakeRepo();
     await revisarLeido(repo, {}, payload({}, [linea(1, { tasaIva: null }), linea(2, { tasaIva: null }), linea(3, { tasaIva: null })]));

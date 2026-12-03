@@ -786,6 +786,7 @@ export function useFacturaRevision(params: UseFacturaRevisionParams) {
     extracciones: estado.extracciones,
     extraccionesUsables,
     candidatos: suggestionsCurrent ? estado.candidatos : {},
+    candidatosDe: estado.candidatosDe,
     catalogoParcial: suggestionsCurrent ? estado.catalogoParcial : null,
     estadosBarras: estadosBarrasVigentes,
     puedeExtraer,
