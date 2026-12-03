@@ -1309,9 +1309,7 @@ describe('PVP suggestion: document type, subdued placeholder, typed price (S18)'
       await listaConCosto(repo);
       await typeId(pvp(2), '20');
       await typeId(pvp(1), '12a');
-      await typeId('revision-cab-moneda-valor', 'EUR');
-      await typeId('revision-cab-moneda-motivo', 'Documento en euros');
-      await pressId('revision-cab-moneda-aplicar');
+      await pressId('revision-cab-moneda-ves');
       expect(maybeId(pvp(1))).toBeNull();
       expect(screen.queryByDisplayValue('20')).toBeNull();
       expect(screen.queryByDisplayValue('12a')).toBeNull();

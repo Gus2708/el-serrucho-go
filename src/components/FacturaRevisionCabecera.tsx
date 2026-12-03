@@ -283,11 +283,12 @@ export function CampoCorregible(props: {
   keyboardType?: 'default' | 'decimal-pad';
   isDate?: boolean;
   oculto?: string | null;
+  opciones?: ReadonlyArray<OpcionSegmento<string>>;
   onAplicar: (valor: string, motivo: string) => void;
   onRevertir: () => void;
 }): React.JSX.Element {
   const { colors } = useTheme();
-  const { base, label, efectivo, keyboardType, isDate = false, oculto, onAplicar, onRevertir } = props;
+  const { base, label, efectivo, keyboardType, isDate = false, oculto, opciones, onAplicar, onRevertir } = props;
   const [valor, setValor] = useState('');
   const [motivo, setMotivo] = useState('');
   const [calendarioAbierto, setCalendarioAbierto] = useState(false);
@@ -311,30 +312,43 @@ export function CampoCorregible(props: {
           <Boton testID={`${base}-revertir`} label="Revertir corrección" onPress={onRevertir} danger />
         </>
       ) : null}
-      <Entrada testID={`${base}-valor`} label={`${label}: nuevo valor`} value={valor} onChangeText={texto => setValor(keyboardType === 'decimal-pad' ? texto.replace(/,/g, '.') : texto)} keyboardType={keyboardType} />
-      {isDate ? (
-        <Boton testID={`${base}-calendario`} label="Elegir en calendario" onPress={() => setCalendarioAbierto(true)} />
-      ) : null}
-      <Entrada testID={`${base}-motivo`} label="Motivo de la corrección (opcional)" value={motivo} onChangeText={setMotivo} />
-      <Boton
-        testID={`${base}-aplicar`}
-        label="Aplicar corrección"
-        disabled={!listo}
-        onPress={() => {
-          onAplicar(valor.trim(), motivo.trim() || 'Corrección manual');
-          setValor('');
-          setMotivo('');
-        }}
-      />
-      {isDate ? (
-        <DatePickerModal
-          visible={calendarioAbierto}
-          value={valor || efectivo.valor}
-          title={label}
-          onSelect={iso => setValor(iso)}
-          onClose={() => setCalendarioAbierto(false)}
+      {opciones ? (
+        <Segmentado
+          accessibilityLabel={label}
+          opciones={opciones}
+          seleccionado={efectivo.valor}
+          onChange={nuevo => {
+            if (nuevo !== efectivo.valor) onAplicar(nuevo, 'Corrección manual');
+          }}
         />
-      ) : null}
+      ) : (
+        <>
+          <Entrada testID={`${base}-valor`} label={`${label}: nuevo valor`} value={valor} onChangeText={texto => setValor(keyboardType === 'decimal-pad' ? texto.replace(/,/g, '.') : texto)} keyboardType={keyboardType} />
+          {isDate ? (
+            <Boton testID={`${base}-calendario`} label="Elegir en calendario" onPress={() => setCalendarioAbierto(true)} />
+          ) : null}
+          <Entrada testID={`${base}-motivo`} label="Motivo de la corrección (opcional)" value={motivo} onChangeText={setMotivo} />
+          <Boton
+            testID={`${base}-aplicar`}
+            label="Aplicar corrección"
+            disabled={!listo}
+            onPress={() => {
+              onAplicar(valor.trim(), motivo.trim() || 'Corrección manual');
+              setValor('');
+              setMotivo('');
+            }}
+          />
+          {isDate ? (
+            <DatePickerModal
+              visible={calendarioAbierto}
+              value={valor || efectivo.valor}
+              title={label}
+              onSelect={iso => setValor(iso)}
+              onClose={() => setCalendarioAbierto(false)}
+            />
+          ) : null}
+        </>
+      )}
     </View>
   );
 }
@@ -552,14 +566,21 @@ function FilaDato(props: { dato: CampoCabecera; efectivo: ValorEfectivo<string |
   const { campo, label, decimal, monetario } = dato;
   const [abierta, setAbierta] = useState(false);
   const base = `revision-cab-${campo}`;
+  const opcionesMoneda = campo === 'moneda'
+    ? [
+        { valor: 'USD', label: 'USD', testID: `${base}-usd` },
+        { valor: 'VES', label: 'Bs', testID: `${base}-ves` },
+      ]
+    : undefined;
   const campoCorregible = (
-      <CampoCorregible
+    <CampoCorregible
       base={base}
       label={label}
       efectivo={efectivo}
       keyboardType={decimal ? 'decimal-pad' : 'default'}
       isDate={campo === 'fechaEmision'}
       oculto={monetario ? oculto : null}
+      opciones={opcionesMoneda}
       onAplicar={(valor, motivo) => onEditar({ tipo: 'cabecera_escalar', campo, valor, motivo })}
       onRevertir={() => onEditar({ tipo: 'revertir_cabecera', campo })}
     />

@@ -537,18 +537,57 @@ describe('detected cost next to the selling price (S2)', () => {
     expect(screen.queryByTestId(`${ID}-pvp-costo-neto`)).toBeNull();
   });
 
-  it('distinguishes the discounted ex-VAT cost per stock unit when it differs, keeping the printed cost and the rules in Más opciones', () => {
-    draw(props(undefined, { calculo: calculo({ costoNetoUnitarioStock: '1.6' }), tipoDocumento: 'nota_entrega' }));
-    expect(textos(`${ID}-pvp-costo-neto`)).toEqual(['Costo neto / unidad', '$1.60']);
-    expect(precio().getByTestId(`${ID}-pvp-costo-neto`)).toBeTruthy();
-    expect(screen.getByTestId(`${ID}-costo-factura`).props.value).toBe('22.00');
+  it('shows the net cost per stock unit directly in COSTO ($) and keeps the rules in Más opciones', () => {
+    draw(props(undefined, { calculo: calculo({ costoNetoUnitarioStock: '1.6', base: '9.60' }), tipoDocumento: 'nota_entrega' }));
+    expect(screen.queryByTestId(`${ID}-pvp-costo-neto`)).toBeNull();
+    expect(screen.getByTestId(`${ID}-costo-factura`).props.value).toBe('1.6');
     expect(screen.getByTestId(`${ID}-pvp-valor`).props.placeholder).toBe('$2.08');
     expect(textos(`${ID}-pvp-valor-nota`)).toEqual(['Déjalo vacío para usar el precio sugerido.']);
+    expect(textos(`${ID}-subtotal`)).toEqual(['Subtotal ', '$9.60']);
     // The applied suggestion is no action to take: its sentence moves to the existing disclosure.
     expect(screen.queryByTestId(`${ID}-pvp-estado`)).toBeNull();
     expect(screen.queryByTestId(`${ID}-pvp-detalle`)).toBeNull();
     fireEvent.press(screen.getByTestId(`${ID}-mas`));
     expect(textos(`${ID}-pvp-detalle`)).toEqual(['Se usará el precio sugerido: $2.08. Escribe un precio para cambiarlo.']);
+  });
+
+  it('strips trailing decimal zeros from quantity and cost inputs, shows Antes caption, and scales edited net cost back to precioUnitario', () => {
+    const onEditar = jest.fn(() => ({ ok: true as const }));
+    const base = efectiva();
+    const conDecimales = {
+      ...base,
+      asociacion: { tipo: 'confirmado', codigoInterno: '00907', evidencia: 'sugerencia', motivo: null },
+      campos: {
+        ...base.campos,
+        cantidad: valor('6.0000'),
+        unidad: valor('UN'),
+        precioUnitario: valor('5.0300'),
+      },
+    } as LineaEfectiva;
+    const elegido = producto('00907', 'CANDADO ANTICIZALLA GRIS 70MM ARMOR', { costo: 3.5, precio_venta: 9 });
+    draw(props(undefined, {
+      efectiva: conDecimales,
+      productoElegido: elegido,
+      calculo: calculo({ costoNetoUnitarioStock: '4.3367', base: '26.02' }),
+      precioVenta: '9',
+      precioCatalogo: { estado: 'listo', valor: '9' },
+      onEditar,
+    }));
+    expect(textos(`${ID}-cantidad-leida`)).toEqual(['6 UN']);
+    expect(screen.getByTestId(`${ID}-costo-factura`).props.value).toBe('4.3367');
+    expect(textos(`${ID}-antes`)).toEqual(['Antes: Costo $3.50 · Precio $9.00']);
+    expect(textos(`${ID}-margen`)).toEqual(['44% margen']);
+    expect(textos(`${ID}-subtotal`)).toEqual(['Subtotal ', '$26.02']);
+
+    fireEvent.changeText(screen.getByTestId(`${ID}-costo-factura`), '4.00');
+    const escaladoEsperado = (4 * (5.03 / 4.3367)).toFixed(4).replace(/(\.\d{2})0+$/, '$1');
+    expect(onEditar).toHaveBeenCalledWith({
+      tipo: 'linea_escalar',
+      lineaId: 'linea-7',
+      campo: 'precioUnitario',
+      valor: escaladoEsperado,
+      motivo: 'Costo editado manualmente',
+    });
   });
 
   it('hides every amount of the section while the currency is not confirmed USD', () => {

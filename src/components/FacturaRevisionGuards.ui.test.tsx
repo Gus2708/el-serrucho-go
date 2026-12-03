@@ -707,7 +707,8 @@ describe('B3 currency presentation', () => {
     ];
     for (const id of hidden) expect(maybeId(id)).toBeNull();
     const reviewable = [
-      'revision-cab-moneda-valor',
+      'revision-cab-moneda-usd',
+      'revision-cab-moneda-ves',
       'revision-cab-proveedorNombre-valor',
       'revision-cabecera-descuentos-0-porcentaje',
       'revision-cabecera-impuestos-0-tasa',
@@ -787,11 +788,9 @@ describe('B3 currency presentation', () => {
     await openView(repo);
     await pressId(`revision-iniciar-${EXT}`);
     await confirmEverything();
-    expect(maybeId('revision-cab-moneda-valor')).not.toBeNull();
+    expect(maybeId('revision-cab-moneda-usd')).not.toBeNull();
     expect(maybeId('revision-cab-subtotal-original')).toBeNull();
-    await typeId('revision-cab-moneda-valor', 'USD');
-    await typeId('revision-cab-moneda-motivo', 'OCR misread the currency');
-    await pressId('revision-cab-moneda-aplicar');
+    await pressId('revision-cab-moneda-usd');
     expect(textOf('revision-linea-1-importe-final')).toContain('$8.00');
     expect(textOf('revision-totales')).toContain('$21.982');
     visitar('revision-linea-1-precioUnitario-valor');

@@ -12,7 +12,6 @@ import type { CalculoLinea, Edicion, EstadoCodigoBarras, LineaCampoEscalar, Line
 import { ETIQUETA_ESTADO_LINEA, margenGanancia, precioCatalogo as precioDeCatalogo, type EstadoLinea } from '../lib/facturaRevisionPasos';
 import { Boton, BotonDespliegue, CampoCorregible, Entrada, FilasLista, Texto, avisoImporteOculto, etiquetaMonto, formatoUsdExacto } from './FacturaRevisionCabecera';
 import FacturaCodigoBarrasNuevo, { type CapturaCodigoNuevoProps } from './FacturaCodigoBarrasNuevo';
-import FacturaImporteControl from './FacturaImporteControl';
 import type { PrecioCatalogo } from '../hooks/useFacturaRevision';
 import type { Producto } from '../lib/producto';
 
@@ -254,7 +253,6 @@ export default function FacturaRevisionLinea(props: FacturaRevisionLineaProps): 
   const oculto = esUsd ? null : avisoImporteOculto(moneda);
   const monto = (valor: string | null): string => oculto ?? formatoUsdExacto(valor);
   const costoNetoUnitario = calculo?.costoNetoUnitarioStock ?? null;
-  const costoNetoDistinto = costoNetoUnitario !== null && !mismoDecimal(costoNetoUnitario, efectiva.campos.precioUnitario.valor);
   // An existing product sells at its own shelf price (IVA included); only a new product gets the cost-based suggestion.
   const existente = efectiva.asociacion.tipo === 'confirmado';
   const actual = existente && precioCatalogo?.estado === 'listo' ? precioCatalogo.valor : null;
@@ -542,10 +540,35 @@ export default function FacturaRevisionLinea(props: FacturaRevisionLineaProps): 
     );
   }
 
+function limpiarCerosDecimales(valor: string): string {
+  if (!valor.includes('.')) return valor;
+  return valor.replace(/(\.\d*?[1-9])0+$|\.0+$/, '$1');
+}
+
+function formatearCostoInput(valor: string): string {
+  const match = /^(-?\d+\.\d{2})(\d+)$/.exec(valor);
+  if (!match) return valor;
+  const resto = match[2].replace(/0+$/, '');
+  return `${match[1]}${resto}`;
+}
+
+function textoCatalogoAnterior(producto: Producto | null): string | null {
+  if (producto === null) return null;
+  const partes: string[] = [];
+  if (Number.isFinite(producto.costo) && producto.costo > 0) {
+    partes.push(`Costo ${formatoUsdExacto(String(producto.costo))}`);
+  }
+  if (Number.isFinite(producto.precio_venta) && producto.precio_venta > 0) {
+    partes.push(`Precio ${formatoUsdExacto(String(producto.precio_venta))}`);
+  }
+  return partes.length > 0 ? `Antes: ${partes.join(' · ')}` : null;
+}
+
   function cantidadLeida(): string {
     if (cantidad === null) return 'sin dato';
+    const limpia = limpiarCerosDecimales(cantidad);
     const unidad = efectiva.campos.unidad.valor;
-    return unidad ? `${cantidad} ${unidad}` : cantidad;
+    return unidad ? `${limpia} ${unidad}` : limpia;
   }
 
   function handleCostoChange(v: string): void {
@@ -553,11 +576,20 @@ export default function FacturaRevisionLinea(props: FacturaRevisionLineaProps): 
     setCostoDraft(val);
     const trimmed = val.trim();
     if (/^\d+(?:\.\d{1,6})?$/.test(trimmed) && Number(trimmed) > 0) {
+      let valorParaEditar = trimmed;
+      const impreso = efectiva.campos.precioUnitario.valor;
+      if (costoNetoUnitario !== null && impreso !== null && !mismoDecimal(costoNetoUnitario, impreso)) {
+        const netoNum = Number(costoNetoUnitario);
+        const impresoNum = Number(impreso);
+        if (Number.isFinite(netoNum) && netoNum > 0 && Number.isFinite(impresoNum) && impresoNum > 0) {
+          valorParaEditar = formatearCostoInput((Number(trimmed) * (impresoNum / netoNum)).toFixed(4));
+        }
+      }
       onEditar({
         tipo: 'linea_escalar',
         lineaId,
         campo: 'precioUnitario',
-        valor: trimmed,
+        valor: valorParaEditar,
         motivo: 'Costo editado manualmente',
       });
     }
@@ -566,8 +598,11 @@ export default function FacturaRevisionLinea(props: FacturaRevisionLineaProps): 
   function renderPrecioVenta(): React.JSX.Element {
     const hint = existente || textoPendiente !== null ? 'Precio con IVA incluido.' : 'Déjalo vacío para usar el precio sugerido.';
     const decimalKeyboard = Platform.OS === 'ios' ? 'numbers-and-punctuation' : 'decimal-pad';
-    const costoValue = costoDraft ?? efectiva.campos.precioUnitario.valor ?? '';
+    const costoActual = costoNetoUnitario ?? efectiva.campos.precioUnitario.valor;
+    const costoValue = costoDraft ?? (costoActual !== null ? formatearCostoInput(costoActual) : '');
     const precioValue = textoPendiente ?? borradorPrecio ?? precioVenta ?? '';
+    const antesTexto = !oculto && existente ? textoCatalogoAnterior(productoElegido) : null;
+    const subtotalValor = calculo?.base ?? calculo?.importeFinal ?? null;
     return (
       <Seccion testID={`${id}-precio`} titulo="Costo y precio de venta">
         <View style={styles.itemBottom}>
@@ -621,14 +656,24 @@ export default function FacturaRevisionLinea(props: FacturaRevisionLineaProps): 
             {hint}
           </Text>
         )}
-        {!oculto && costoNetoDistinto ? (
-          <FacturaImporteControl testID={`${id}-pvp-costo-neto`} label="Costo neto / unidad" valor={formatoUsdExacto(costoNetoUnitario)} />
+        {antesTexto ? (
+          <Text testID={`${id}-antes`} style={[styles.antesTexto, { color: colors.textMuted }]}>
+            {antesTexto}
+          </Text>
         ) : null}
         {oculto ? (
           <Texto testID={`${id}-pvp-oculto`} small tone="warning">{oculto}</Texto>
         ) : (
           <>
-            {renderMargen()}
+            <View style={styles.subtotalRow}>
+              {renderMargen()}
+              {subtotalValor !== null ? (
+                <View testID={`${id}-subtotal`} style={styles.subtotalRight}>
+                  <Text style={[styles.subtotalLabel, { color: colors.textMuted }]}>Subtotal </Text>
+                  <Text style={[styles.subtotalValue, { color: colors.text }]}>{formatoUsdExacto(subtotalValor)}</Text>
+                </View>
+              ) : null}
+            </View>
             {precioAccionable ? <Texto testID={`${id}-pvp-estado`} small tone={estadoDelPrecio.tono}>{estadoDelPrecio.texto}</Texto> : null}
             {textoPendiente === null && actual !== null && borradorPrecio === undefined && (precioVenta === null || !mismoDecimal(precioVenta, actual)) ? (
               <Boton testID={`${id}-pvp-usar-actual`} label={`Usar precio actual (${formatoUsdExacto(actual)})`} onPress={onUsarPrecioActual} />
@@ -782,7 +827,7 @@ export default function FacturaRevisionLinea(props: FacturaRevisionLineaProps): 
           <View style={styles.filaMeta}>
             {/* Open in one column, the detail shows these values next to the selling price instead. */}
             {modo === 'completo' && abierta ? null : (
-              <Texto small tone="muted">{`Cantidad ${cantidad ?? 'sin dato'}${esUsd ? ` · Costo ${formatoUsdExacto(efectiva.campos.precioUnitario.valor)}` : ''}`}</Texto>
+              <Texto small tone="muted">{`Cantidad ${cantidad !== null ? limpiarCerosDecimales(cantidad) : 'sin dato'}${esUsd ? ` · Costo ${formatoUsdExacto(efectiva.campos.precioUnitario.valor)}` : ''}`}</Texto>
             )}
             {modo === 'completo' && abierta ? null : <Texto small tone="muted">·</Texto>}
             <Texto small tone="muted">Cód.</Texto>
@@ -838,4 +883,9 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   } as any,
   notaCampo: { fontSize: scaleFont(12), fontFamily: 'JetBrainsMono_400Regular', lineHeight: scaleFont(17) },
+  antesTexto: { fontSize: scaleFont(11), fontFamily: 'JetBrainsMono_400Regular', lineHeight: scaleFont(16) },
+  subtotalRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 4, gap: 8 },
+  subtotalRight: { flexDirection: 'row', alignItems: 'baseline' },
+  subtotalLabel: { fontSize: scaleFont(11), fontFamily: 'JetBrainsMono_400Regular' },
+  subtotalValue: { fontSize: scaleFont(13), fontFamily: 'JetBrainsMono_700Bold' },
 });
