@@ -12,8 +12,8 @@ export type ResultadoCombinar =
   | { readonly ok: true; readonly bytes: Uint8Array; readonly nombre: string }
   | { readonly ok: false; readonly error: string };
 
-const WEB_MAX_DIMENSION = 1800;
-const WEB_JPEG_QUALITY = 0.8;
+const WEB_MAX_DIMENSION = 2400;
+const WEB_JPEG_QUALITY = 0.85;
 const WEB_REENCODE_THRESHOLD = 8 * 1024 * 1024;
 
 function isImageMime(mime: FacturaMime | null): mime is 'image/jpeg' | 'image/png' | 'image/webp' {

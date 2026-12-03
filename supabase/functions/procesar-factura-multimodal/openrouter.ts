@@ -1,7 +1,7 @@
 import { EXTRACTION_JSON_SCHEMA } from './schema.ts';
 
 export const OPENROUTER_CHAT_URL = 'https://openrouter.ai/api/v1/chat/completions' as const;
-export const PROVISIONAL_EXTRACTION_MODEL = 'google/gemini-3.1-flash-lite' as const;
+export const PROVISIONAL_EXTRACTION_MODEL = 'google/gemini-3-flash-preview' as const;
 export const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024; // 10 MB
 export const MAX_RESPONSE_BYTES = 1024 * 1024; // 1 MB
 export const DEFAULT_TIMEOUT_MS = 60000;
@@ -20,7 +20,8 @@ Critical extraction rules:
 8. All index fields (lineas[].numeroLinea, lineas[].pagina, cabecera.descuentos[].orden, lineas[].descuentos[].orden, metadatos.totalPaginas) MUST be 1-based integers (>= 1) or null where nullable.
 9. In metadatos: for a single image or 1-page document, set totalPaginas=1, paginasProcesadas=[1], and documentoCompleto=true. Only set documentoCompleto=true when totalPaginas >= 1 and paginasProcesadas contains every page from 1 to totalPaginas; otherwise set documentoCompleto=false or null.
 10. Do not invent unauthorized fields or grant inventory, catalog, or approval authority.
-11. For multi-page documents (PDF with multiple pages): process EVERY page in order from page 1 to the last page, keep lineas[].numeroLinea strictly continuous across pages (1, 2, 3, ...), record each item's 1-based page number in lineas[].pagina, ignore repeated page headers/footers or carry-over subtotals ("Van"/"Vienen"), and take cabecera totals from the final summary.`.trim();
+11. For multi-page documents (PDF with multiple pages): process EVERY page in order from page 1 to the last page, keep lineas[].numeroLinea strictly continuous across pages (1, 2, 3, ...), record each item's 1-based page number in lineas[].pagina, ignore repeated page headers/footers or carry-over subtotals ("Van"/"Vienen"), and take cabecera totals from the final summary.
+12. STRICT LITERAL ROW-BY-ROW TRANSCRIPTION: Read every row independently from the visible pixels of the document. NEVER extrapolate, auto-increment, repeat, or carry over a product code, model, or description from previous rows (for example, if rows 1-3 have sequential codes -153, -154, -155, read row 4 completely fresh from the image — never invent -156 or duplicate the previous item). NEVER invent duplicate items with altered quantities or sizes, and NEVER substitute generic specifications or brand names for what is printed. If characters are blurry or cut off, transcribe only what is visibly legible and record the field in lecturaOcr.campoDudoso with lower confianza.`.trim();
 
 export type ProtocolErrorCode =
   | 'invalid_api_key'
@@ -78,6 +79,11 @@ export type MultimodalContentPart =
   | { readonly type: 'file'; readonly file: { readonly filename: string; readonly file_data: string } }
   | { readonly type: 'image_url'; readonly image_url: { readonly url: string } };
 
+export interface OpenRouterFileParserPlugin {
+  readonly id: 'file-parser';
+  readonly pdf: { readonly engine: 'native' };
+}
+
 export interface OpenRouterRequestBody {
   readonly model: typeof PROVISIONAL_EXTRACTION_MODEL;
   readonly messages: Array<{
@@ -94,6 +100,7 @@ export interface OpenRouterRequestBody {
   };
   readonly max_tokens: number;
   readonly temperature: number;
+  readonly plugins?: ReadonlyArray<OpenRouterFileParserPlugin>;
   readonly provider: {
     readonly require_parameters: boolean;
     readonly data_collection: 'deny';
@@ -261,8 +268,11 @@ export function buildOpenRouterExtractionRequest(
         schema: EXTRACTION_JSON_SCHEMA,
       },
     },
-    max_tokens: mime === 'application/pdf' ? 16384 : 4096,
+    max_tokens: mime === 'application/pdf' ? 16384 : 8192,
     temperature: 0.0,
+    ...(mime === 'application/pdf'
+      ? { plugins: [{ id: 'file-parser', pdf: { engine: 'native' } }] }
+      : {}),
     provider: {
       require_parameters: true,
       data_collection: 'deny',

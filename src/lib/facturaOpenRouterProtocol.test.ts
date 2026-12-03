@@ -5,6 +5,7 @@ import {
   executeOpenRouterExtraction,
   OPENROUTER_CHAT_URL,
   PROVISIONAL_EXTRACTION_MODEL,
+  SYSTEM_EXTRACTION_PROMPT,
   type OpenRouterProtocolError,
 } from '../../supabase/functions/procesar-factura-multimodal/openrouter';
 import { EXTRACTION_JSON_SCHEMA } from '../../supabase/functions/procesar-factura-multimodal/schema';
@@ -217,9 +218,11 @@ describe('OpenRouter Protocol & Schema Slice', () => {
 
       const body = built.body;
       expect(body.model).toBe(PROVISIONAL_EXTRACTION_MODEL);
-      expect(body.model).toBe('google/gemini-3.1-flash-lite');
+      expect(body.model).toBe('google/gemini-3-flash-preview');
       expect(body.max_tokens).toBe(16384);
       expect(body.temperature).toBe(0.0);
+      expect(body.plugins).toEqual([{ id: 'file-parser', pdf: { engine: 'native' } }]);
+      expect(SYSTEM_EXTRACTION_PROMPT).toContain('NEVER extrapolate');
 
       expect(body.provider).toEqual({
         require_parameters: true,
@@ -253,7 +256,8 @@ describe('OpenRouter Protocol & Schema Slice', () => {
       expect(built.ok).toBe(true);
       if (!built.ok) return;
 
-      expect(built.body.max_tokens).toBe(4096);
+      expect(built.body.max_tokens).toBe(8192);
+      expect(built.body.plugins).toBeUndefined();
       const parts = built.body.messages[0].content as any;
       expect(parts[1].type).toBe('image_url');
       expect(parts[1].image_url.url).toMatch(/^data:image\/png;base64,/);
@@ -808,7 +812,7 @@ describe('OpenRouter Protocol & Schema Slice', () => {
 
       const slowStream = new ReadableStream<Uint8Array>({
         start(streamController) {
-          streamController.enqueue(new TextEncoder().encode('{"model":"google/gemini-3.1-flash-lite",'));
+          streamController.enqueue(new TextEncoder().encode('{"model":"google/gemini-3-flash-preview",'));
         },
         pull(streamController) {
           return new Promise<void>((resolve) => {

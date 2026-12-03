@@ -84,7 +84,7 @@ export default function FacturaCamaraFoto(props: FacturaCamaraFotoProps): React.
     try {
       const camera = cameraRef.current;
       if (!camera) throw new Error('camera_unavailable');
-      const picture = await camera.takePictureAsync({ quality: multiHoja ? 0.7 : 0.8 });
+      const picture = await camera.takePictureAsync({ quality: multiHoja ? 0.85 : 0.9 });
       if (!vigente(mine)) return;
       const bytes = await readPhotoBytes(picture.uri);
       if (!vigente(mine)) return;

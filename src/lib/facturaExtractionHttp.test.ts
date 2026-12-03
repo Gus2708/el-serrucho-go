@@ -169,7 +169,7 @@ describe('Factura Extraction HTTP Handler Integration', () => {
           status: 200,
           body: {
             id: 'gen-test-123',
-            model: 'google/gemini-3.1-flash-lite',
+            model: 'google/gemini-3-flash-preview',
             choices: [
               {
                 finish_reason: 'stop',
@@ -381,14 +381,14 @@ describe('Factura Extraction HTTP Handler Integration', () => {
         replay: true,
         resultado: MINIMAL_CONTRACT_RESULT,
         error_codigo: null,
-        modelo: 'google/gemini-3.1-flash-lite',
+        modelo: 'google/gemini-3-flash-preview',
         proveedor: null,
         tokens_prompt: 100,
         tokens_completion: 50,
         tokens_total: 150,
         costo_usd: '0.001000',
         metadatos: {
-          model: 'google/gemini-3.1-flash-lite',
+          model: 'google/gemini-3-flash-preview',
           provider: null,
           tokens_prompt: 100,
           tokens_completion: 50,
@@ -536,7 +536,7 @@ describe('Factura Extraction HTTP Handler Integration', () => {
           status: 200,
           body: {
             id: 'gen-test-micro-cost',
-            model: 'google/gemini-3.1-flash-lite',
+            model: 'google/gemini-3-flash-preview',
             choices: [
               {
                 finish_reason: 'stop',
@@ -591,7 +591,7 @@ describe('Factura Extraction HTTP Handler Integration', () => {
       expect(completionBody.p_resultado).toEqual(MINIMAL_CONTRACT_RESULT);
       expect(completionBody.p_error_codigo).toBeNull();
       expect(completionBody.p_metadatos).toEqual({
-        model: 'google/gemini-3.1-flash-lite',
+        model: 'google/gemini-3-flash-preview',
         provider: null,
         tokens_prompt: 1200,
         tokens_completion: 350,
@@ -606,7 +606,7 @@ describe('Factura Extraction HTTP Handler Integration', () => {
           status: 200,
           body: {
             id: 'gen-test-no-tokens',
-            model: 'google/gemini-3.1-flash-lite',
+            model: 'google/gemini-3-flash-preview',
             choices: [
               {
                 finish_reason: 'stop',
@@ -659,7 +659,7 @@ describe('Factura Extraction HTTP Handler Integration', () => {
         openRouterResponse: {
           status: 200,
           body: {
-            model: 'google/gemini-3.1-flash-lite',
+            model: 'google/gemini-3-flash-preview',
             choices: [
               {
                 finish_reason: 'content_filter',
