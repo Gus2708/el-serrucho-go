@@ -12,6 +12,7 @@ import {
   MAX_DOCUMENT_BYTES,
   type DocumentValidation,
 } from '../../../src/lib/facturaDocumento.ts';
+import { extraerPaginasJpeg, unirExtracciones } from '../../../src/lib/facturaPaginasExtraccion.ts';
 
 export interface HandlerConfig {
   readonly supabaseUrl: string;
@@ -32,6 +33,49 @@ export interface HandlerDependencies {
     readonly error: { readonly code: string; readonly message: string };
   };
   readonly signal?: AbortSignal;
+}
+
+const SHEET_CONCURRENCY = 4;
+
+type SheetOutcome = Awaited<ReturnType<typeof executeOpenRouterExtraction<FacturaExtraccionPayload>>>;
+
+function sumUsage(values: readonly (number | null)[]): number | null {
+  return values.some((value) => value === null) ? null : values.reduce<number>((total, value) => total + (value ?? 0), 0);
+}
+
+/** Reads the sheets in small parallel batches; the first failure fails the whole invoice. */
+async function extractSheets(
+  sheets: readonly Uint8Array[],
+  extract: (sheet: Uint8Array) => Promise<SheetOutcome>,
+  parseMerged: typeof parseFacturaExtraction,
+): Promise<SheetOutcome> {
+  const parts: Extract<SheetOutcome, { ok: true }>[] = [];
+  for (let start = 0; start < sheets.length; start += SHEET_CONCURRENCY) {
+    const outcomes = await Promise.all(sheets.slice(start, start + SHEET_CONCURRENCY).map(extract));
+    for (const outcome of outcomes) {
+      if (!outcome.ok) return outcome;
+      parts.push(outcome);
+    }
+  }
+
+  const merged = parseMerged(unirExtracciones(parts.map((part) => part.data)));
+  if (!merged.ok) {
+    return { ok: false, error: { code: 'contract_violation', message: merged.error.message } };
+  }
+  const cost = sumUsage(parts.map((part) => part.metadata.costUsd));
+  return {
+    ok: true,
+    data: merged.data,
+    metadata: {
+      ...parts[0].metadata,
+      costUsd: cost === null ? null : Number(cost.toFixed(10)),
+      tokens: {
+        prompt: sumUsage(parts.map((part) => part.metadata.tokens.prompt)),
+        completion: sumUsage(parts.map((part) => part.metadata.tokens.completion)),
+        total: sumUsage(parts.map((part) => part.metadata.tokens.total)),
+      },
+    },
+  };
 }
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -607,15 +651,23 @@ function normalizeSafeExtractionQuirks(raw: unknown): unknown {
 
   const parseWithQuirkTolerance = (raw: unknown) => parseFacturaExtraction(normalizeSafeExtractionQuirks(raw));
 
-  const extractionOutcome = await executeOpenRouterExtraction({
-    apiKey: openRouterApiKey,
-    documentBytes: docBytes,
-    validateDocument: deps.validateDocument || validateDocumentBytes,
-    parseContract: deps.parseContract || parseWithQuirkTolerance,
-    fetchFn,
-    signal: activeSignal,
-    timeoutMs: validation.mime === 'application/pdf' ? 140000 : 100000,
-  });
+  const extract = (documentBytes: Uint8Array, timeoutMs: number) =>
+    executeOpenRouterExtraction({
+      apiKey: openRouterApiKey,
+      documentBytes,
+      validateDocument: deps.validateDocument || validateDocumentBytes,
+      parseContract: deps.parseContract || parseWithQuirkTolerance,
+      fetchFn,
+      signal: activeSignal,
+      timeoutMs,
+    });
+
+  // A multi-photo PDF built by the app is read photo by photo: one call for all of them
+  // runs out of time and output tokens, and mixes the totals of different documents.
+  const sheets = validation.mime === 'application/pdf' ? extraerPaginasJpeg(docBytes) : null;
+  const extractionOutcome = sheets !== null && sheets.length > 1
+    ? await extractSheets(sheets, (sheet) => extract(sheet, 100000), parseFacturaExtraction)
+    : await extract(docBytes, validation.mime === 'application/pdf' ? 140000 : 100000);
 
   if (!extractionOutcome.ok) {
     const errCode = extractionOutcome.error.code;

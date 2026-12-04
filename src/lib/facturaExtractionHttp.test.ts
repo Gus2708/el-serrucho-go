@@ -1,4 +1,5 @@
 import { handleFacturaExtractionRequest } from '../../supabase/functions/procesar-factura-multimodal/handler';
+import { buildPdfFromJpegs } from './facturaPdfBuilder';
 
 describe('Factura Extraction HTTP Handler Integration', () => {
   const FAKE_CONFIG = {
@@ -761,6 +762,79 @@ describe('Factura Extraction HTTP Handler Integration', () => {
         expect(call.url).not.toContain('inventario');
         expect(call.url).not.toContain('comandos_remotos');
       }
+    });
+  });
+
+  describe('Sheet-by-sheet reading of app-built PDFs', () => {
+    const jpeg = (marca: number): Uint8Array =>
+      new Uint8Array([0xff, 0xd8, 0xff, 0xc0, 0x00, 0x08, 0x08, 0x00, 0x02, 0x00, 0x02, 0x03, marca, 0xff, 0xd9]);
+
+    async function runSheets(failOnCall: number | null) {
+      const built = buildPdfFromJpegs([jpeg(1), jpeg(2)]);
+      if (!built.ok) throw new Error(built.error);
+      const { mockFetch, recordedCalls } = createNetworkMock({
+        reservationResponse: {
+          status: 200,
+          body: {
+            extraccion_id: '55555555-5555-4555-8555-555555555555',
+            factura_id: VALID_FACTURA_ID,
+            solicitud_id: VALID_SOLICITUD_ID,
+            estado: 'procesando',
+            factura_version: 1,
+            ejecutar: true,
+            replay: false,
+            documento: {
+              path: VALID_STORAGE_PATH,
+              sha256: await sha256Hex(built.bytes),
+              mime: 'application/pdf',
+              bytes: built.bytes.length,
+            },
+          },
+        },
+        storageResponse: { status: 200, bytes: built.bytes },
+      });
+      const requests: string[] = [];
+      const fetchFn: typeof fetch = async (input, init) => {
+        if (String(input) !== 'https://openrouter.ai/api/v1/chat/completions') return mockFetch(input, init);
+        requests.push(String(init?.body));
+        if (requests.length === failOnCall) return new Response('{}', { status: 429 });
+        const sheet = {
+          ...MINIMAL_CONTRACT_RESULT,
+          cabecera: { ...MINIMAL_CONTRACT_RESULT.cabecera, numeroDocumento: `N-${requests.length}` },
+        };
+        return new Response(
+          JSON.stringify({
+            id: 'gen-test',
+            model: 'google/gemini-3-flash-preview',
+            choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(sheet) } }],
+            usage: { prompt_tokens: 100, completion_tokens: 10, total_tokens: 110, cost: 0.001 },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      };
+      const res = await handleFacturaExtractionRequest(createValidRequest(), { config: FAKE_CONFIG, fetchFn });
+      const completion = recordedCalls.find(call => call.url.endsWith('/rpc/completar_extraccion_factura'));
+      return { res, requests, completion: JSON.parse(completion?.bodyText ?? '{}') };
+    }
+
+    test('reads each photo on its own and stores one merged invoice with summed usage', async () => {
+      const { res, requests, completion } = await runSheets(null);
+
+      expect(res.status).toBe(200);
+      expect(requests).toHaveLength(2);
+      expect(requests.every(body => body.includes('data:image/jpeg;base64,') && !body.includes('application/pdf'))).toBe(true);
+      const body = await res.json();
+      expect(body.resultado.lineas.map((l: any) => [l.numeroLinea, l.pagina])).toEqual([[1, 1], [2, 2]]);
+      expect(body.resultado.cabecera.total).toBe('200');
+      expect(body.metadatos).toMatchObject({ tokens_prompt: 200, tokens_completion: 20, tokens_total: 220, cost_usd: '0.002000' });
+      expect(completion.p_estado).toBe('completado');
+    });
+
+    test('fails the whole extraction when one sheet fails', async () => {
+      const { res, completion } = await runSheets(2);
+
+      expect(res.status).toBe(429);
+      expect(completion).toMatchObject({ p_estado: 'fallido', p_error_codigo: 'rate_limited' });
     });
   });
 });
