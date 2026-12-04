@@ -235,6 +235,40 @@ async function newCodesAvailable(payload: DraftPayload, supabaseUrl: string, use
   return true;
 }
 
+/**
+ * Hybrid aborts a purchase when the supplier name differs from its directory, and existing products keep
+ * their inventory description. Rows missing from either source keep the invoice text; a failed read returns null.
+ */
+async function withCatalogTexts(payload: DraftPayload, supabaseUrl: string, userJwt: string, anonKey: string, fetchFn: typeof fetch): Promise<DraftPayload | null> {
+  const read = async (table: string, params: Record<string, string>): Promise<Record<string, unknown>[]> => {
+    const response = await fetchFn(`${supabaseUrl}/rest/v1/${table}?${new URLSearchParams(params)}`, {
+      headers: { Authorization: `Bearer ${userJwt}`, apikey: anonKey, Accept: 'application/json' },
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!response.ok) throw new Error(`read ${table}`);
+    const rows: unknown = await response.json();
+    if (!Array.isArray(rows)) throw new Error(`read ${table}`);
+    return rows.filter(isRecord);
+  };
+  try {
+    const { proveedor_codigo: supplier } = payload.header;
+    const suppliers = supplier ? await read('proveedores', { select: 'nombre', codigo: `eq.${supplier}`, limit: '1' }) : [];
+    const supplierName = typeof suppliers[0]?.nombre === 'string' && suppliers[0].nombre ? suppliers[0].nombre : payload.header.proveedor_nombre;
+    const codes = payload.items.filter(item => !item.es_nuevo).map(item => `"${item.codigo_producto.replace(/["\\]/g, '\\$&')}"`);
+    const products = codes.length ? await read('productos_view', { select: 'codigo_interno,descripcion', codigo_interno: `in.(${codes.join(',')})` }) : [];
+    const descriptions = new Map(products.map(row => [row.codigo_interno, row.descripcion]));
+    return {
+      header: { ...payload.header, proveedor_nombre: supplierName },
+      items: payload.items.map(item => {
+        const description = descriptions.get(item.codigo_producto);
+        return !item.es_nuevo && typeof description === 'string' && description ? { ...item, descripcion: description } : item;
+      }),
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function handleFacturaMaterializationRequest(request: Request, deps: HandlerDependencies = {}): Promise<Response> {
   if (request.method === 'OPTIONS') return new Response(null, { status: 200, headers: { ...CORS_HEADERS, ...NO_STORE_HEADERS } });
   if (request.method !== 'POST') return errorResponse('method_not_allowed', 'Método no permitido', 405);
@@ -312,23 +346,29 @@ export async function handleFacturaMaterializationRequest(request: Request, deps
     return errorResponse('codigo_nuevo_no_verificado', 'No se pudo verificar un c?digo nuevo sin coincidencias en el cat?logo', 409);
   }
 
+  const catalogPayload = await withCatalogTexts(payload, supabaseUrl, userJwt, anonKey, fetchFn);
+  if (!catalogPayload) return errorResponse('error_servidor', 'No se pudo leer el directorio de proveedores o el catálogo', 500);
+
   const token = crypto.randomUUID();
+  const registerStage = (draft: DraftPayload): Promise<Response> => fetchFn(`${supabaseUrl}/rest/v1/rpc/registrar_stage_compra_factura`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${serviceKey}`, apikey: serviceKey, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      p_token: token,
+      p_factura_id: facturaId,
+      p_revision: latest.revision,
+      p_fingerprint: latest.fingerprint,
+      p_factura_version: invoice.version,
+      p_documento_sha256: invoice.documento_sha256,
+      p_owner_id: userId,
+      p_payload: draft,
+    }),
+  });
   let stage: Response;
   try {
-    stage = await fetchFn(`${supabaseUrl}/rest/v1/rpc/registrar_stage_compra_factura`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${serviceKey}`, apikey: serviceKey, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        p_token: token,
-        p_factura_id: facturaId,
-        p_revision: latest.revision,
-        p_fingerprint: latest.fingerprint,
-        p_factura_version: invoice.version,
-        p_documento_sha256: invoice.documento_sha256,
-        p_owner_id: userId,
-        p_payload: payload,
-      }),
-    });
+    stage = await registerStage(catalogPayload);
+    // A revision staged earlier with invoice texts rejects different content; resend them so its replay still works.
+    if (!stage.ok) stage = await registerStage(payload);
     if (!stage.ok) return errorResponse('error_servidor', 'No se pudo preparar el material para la compra', 500);
   } catch {
     return errorResponse('error_servidor', 'No se pudo preparar el material para la compra', 500);

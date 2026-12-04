@@ -40,6 +40,10 @@ async function run(options: {
   catalogStatus?: number;
   range?: string;
   throwCatalog?: boolean;
+  directory?: unknown;
+  directoryStatus?: number;
+  descriptions?: unknown;
+  stageStatuses?: number[];
 } = {}) {
   const data = fixture();
   options.mutate?.(data);
@@ -58,11 +62,14 @@ async function run(options: {
         aprobado_por: userId, aprobado_en: '2026-11-20T12:00:00Z', facturas_proveedores_extracciones: {
           id: extractionId, factura_id: invoiceId, estado: 'completado', factura_version: 1,
           documento_sha256: sha, resultado: data.extraction } }] }];
+    else if (url.includes('/proveedores?')) {
+      body = options.directory ?? []; status = options.directoryStatus ?? 200;
+    } else if (url.includes('/productos_view?') && url.includes('descripcion')) body = options.descriptions ?? [];
     else if (url.includes('/productos_view?')) {
       if (options.throwCatalog) throw new Error('Private transport detail');
       body = options.catalog ?? []; status = options.catalogStatus ?? 200;
       headers = { 'Content-Range': options.range ?? '*/0' };
-    } else if (url.endsWith('/registrar_stage_compra_factura')) body = token;
+    } else if (url.endsWith('/registrar_stage_compra_factura')) { body = token; status = options.stageStatuses?.shift() ?? 200; }
     else if (url.endsWith('/materializar_compra_factura')) body = { factura_id: invoiceId, compra_id: 7, replay: false };
     else throw new Error(`Unexpected call ${url}`);
     return new Response(JSON.stringify(body), { status, headers });
@@ -97,7 +104,7 @@ it('preserves the existing approved-product payload and network path', async () 
   expect(result.response.status).toBe(200);
   expect(result.payload.items[0]).toEqual({ codigo_producto: 'SKU-1', descripcion: 'New pliers', cantidad: '2',
     costo: '6.06', precio: '12', referencia: null, es_nuevo: false });
-  expect(result.calls).toHaveLength(4);
+  expect(result.calls).toHaveLength(6);
 });
 
 it.each([
@@ -139,7 +146,7 @@ it('does not apply the new-product captured-code rule to confirmed existing prod
   } });
   expect(result.response.status).toBe(200);
   expect(result.payload.items[0]).toMatchObject({ codigo_producto: existingCode, referencia: null, es_nuevo: false });
-  expect(result.calls).toHaveLength(4);
+  expect(result.calls).toHaveLength(6);
 });
 
 it('preserves alphanumeric captured codes and corrected invoice references', async () => {
@@ -211,4 +218,36 @@ it('stages exactly the catalog selling price adopted on product choice, never a 
   expect(result.response.status).toBe(200);
   // Invoice cost and quantity stay documentary; the shelf price is the catalog value as is (6.06 x 1.30 x 1.16 would be 9.138...).
   expect(result.payload.items).toEqual([{ codigo_producto: 'SKU-1', descripcion: 'New pliers', cantidad: '2', costo: '6.06', precio: '15.5', referencia: null, es_nuevo: false }]);
+});
+
+const existingProduct = (data: ReturnType<typeof fixture>) => {
+  data.content = { ...data.content, lineas: data.content.lineas.map(line => ({ ...line,
+    asociacion: { tipo: 'confirmado', codigoInterno: 'SKU-1', evidencia: 'manual', motivo: 'Catalog selection' } })) };
+};
+
+it('stages the directory supplier name and the catalog description of an existing product', async () => {
+  const result = await run({ mutate: existingProduct, directory: [{ nombre: 'SUPPLIER C.A' }],
+    descriptions: [{ codigo_interno: 'SKU-1', descripcion: 'ALICATE 8"' }] });
+  expect(result.response.status).toBe(200);
+  expect(result.payload.header.proveedor_nombre).toBe('SUPPLIER C.A');
+  expect(result.payload.items[0].descripcion).toBe('ALICATE 8"');
+});
+
+it('keeps the invoice texts when the directory and the catalog have no row', async () => {
+  const result = await run({ mutate: existingProduct });
+  expect(result.payload.header.proveedor_nombre).toBe('Supplier');
+  expect(result.payload.items[0].descripcion).toBe('New pliers');
+});
+
+it('does not stage when the supplier directory cannot be read', async () => {
+  const result = await run({ directoryStatus: 500 });
+  expect(result.response.status).toBe(500);
+  expect(result.payload).toBeNull();
+});
+
+it('falls back to the invoice texts so an older stage of the same revision can be replayed', async () => {
+  const result = await run({ directory: [{ nombre: 'SUPPLIER C.A' }], stageStatuses: [400, 200] });
+  expect(result.response.status).toBe(200);
+  const stages = result.calls.filter(call => call.url.endsWith('/registrar_stage_compra_factura'));
+  expect(stages.map(call => JSON.parse(String(call.init.body)).p_payload.header.proveedor_nombre)).toEqual(['SUPPLIER C.A', 'Supplier']);
 });
