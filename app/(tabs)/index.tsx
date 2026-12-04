@@ -187,12 +187,10 @@ export default function Index() {
 
   const { data: summary,      isLoading: loadingSum    } = useProfitSummary();
   const { data: daily7  = [], isLoading: loadingDaily7 } = useProfitDaily(7);
-  // Prefetch de todos los períodos en paralelo al montar: los payloads son
-  // pequeños (≤30 filas / 1 día por hora) y así cambiar de pestaña es
-  // instantáneo (cache hit) en vez de disparar un fetch en frío al togglear.
-  const { data: daily30 = [], isLoading: loadingDaily30 } = useProfitDaily(30);
-  const { data: hourlyHoy   = [], isLoading: loadingHourlyHoy  } = useProfitHourly(todayStr);
-  const { data: hourlyAyer  = [], isLoading: loadingHourlyAyer } = useProfitHourly(yesterdayStr);
+  // Keep daily7 for activity/trends; fetch other charts only when selected.
+  const { data: daily30 = [], isLoading: loadingDaily30 } = useProfitDaily(30, period === 'mes');
+  const { data: hourlyHoy   = [], isLoading: loadingHourlyHoy  } = useProfitHourly(todayStr, period === 'dia');
+  const { data: hourlyAyer  = [], isLoading: loadingHourlyAyer } = useProfitHourly(yesterdayStr, period === 'ayer');
   const { data: userAuth, isLoading: loadingRole } = useUserRole();
   const { data: pendingCount = 0 } = useAtencionesCount();
   const role = userAuth?.role ?? 'empleado';

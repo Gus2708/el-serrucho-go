@@ -132,19 +132,15 @@ async function fetchProfitHourly(dateStr: string): Promise<ProfitHourlyRow[]> {
   if (isDemoActive()) {
     return dateStr === getLocalDateStr() ? demoProfitHourlyHoy : demoProfitHourlyAyer;
   }
-  const { data, error } = await supabase
-    .from('vw_profit_hourly')
-    .select('*')
-    .gte('hora', `${dateStr}T00:00:00`)
-    .lte('hora', `${dateStr}T23:59:59`)
-    .order('hora');
+  const { data, error } = await supabase.rpc('get_profit_hourly', { p_day: dateStr });
 
   if (error) throw error;
 
   // Rellenamos las 24 horas del día para tener buckets continuos
+  const hourly = (data ?? []) as ProfitHourlyRow[];
   const fullDay: ProfitHourlyRow[] = [];
   for (let h = 0; h < 24; h++) {
-    const hourData = (data ?? []).find(d => {
+    const hourData = hourly.find(d => {
       const dDate = new Date(d.hora);
       return dDate.getHours() === h;
     });
