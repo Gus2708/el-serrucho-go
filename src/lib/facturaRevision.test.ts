@@ -635,7 +635,7 @@ describe('calcularRevision: invoice-wide percentage discounts (S4)', () => {
     expect(calculo.totales).toEqual({ base: '9.2112', iva: '1.473792', total: '10.684992' });
     expect(calculo.diferencias).toEqual([{ ambito: 'linea', lineaId: calculo.lineas[0].lineaId, campo: 'total', impreso: '12.12', calculado: '12.12', diferencia: '0.00' }]);
     // The PVP suggestion starts from the discounted ex-VAT stock cost: VAT is added once, by the invoice factor.
-    expect(resolverPrecioVenta({ tipoDocumento: 'factura', costoNetoUnitario: calculo.lineas[0].costoNetoUnitarioStock, precioVenta: null })).toEqual({ valor: '6.9452448', origen: 'sugerido' });
+    expect(resolverPrecioVenta({ tipoDocumento: 'factura', costoNetoUnitario: calculo.lineas[0].costoNetoUnitarioStock, precioVenta: null })).toEqual({ valor: '7.00', origen: 'sugerido' });
   });
 
   it('divides the discounted net by the stock quantity of a confirmed conversion, leaving the document quantity literal', () => {
@@ -1128,11 +1128,17 @@ describe('PVP review fields: tipoDocumento and precioVenta (S18)', () => {
 
     it.each([
       ['cost 10 delivery note: x1.30', 'nota_entrega', '10.00', '13.00'],
-      ['cost 10 invoice: x1.30 then x1.16', 'factura', '10.00', '15.08'],
-      ['cost 0.1234 delivery note, exact', 'nota_entrega', '0.1234', '0.16042'],
-      ['cost 0.1234 invoice, exact', 'factura', '0.1234', '0.1860872'],
+      ['exempt line on an invoice adds no VAT and rounds up', 'nota_entrega', '21.18', '28.00'],
+      ['cost 10 invoice: x1.30 then x1.16, up to the next 0.50', 'factura', '10.00', '15.50'],
+      ['cost 0.1234 delivery note, up to 0.50', 'nota_entrega', '0.1234', '0.50'],
+      ['cost 0.1234 invoice, up to 0.50', 'factura', '0.1234', '0.50'],
     ] as const)('%s', (_n, tipo, costo, esperado) => {
       expect(resolver(tipo, costo)).toEqual({ valor: esperado, origen: 'sugerido' });
+    });
+
+    it('uses the VAT rate of the line on an invoice, so an exempt line adds none', () => {
+      expect(resolverPrecioVenta({ tipoDocumento: 'factura', costoNetoUnitario: '21.18', precioVenta: null, tasaIva: '0' })).toEqual({ valor: '28.00', origen: 'sugerido' });
+      expect(resolverPrecioVenta({ tipoDocumento: 'factura', costoNetoUnitario: '21.18', precioVenta: null, tasaIva: '16' })).toEqual({ valor: '32.00', origen: 'sugerido' });
     });
 
     it('a typed price wins over the suggestion, with or without type and cost', () => {
@@ -1147,7 +1153,7 @@ describe('PVP review fields: tipoDocumento and precioVenta (S18)', () => {
     });
 
     it('a literal price survives a cost change while the suggestion follows the cost', () => {
-      expect(resolver('factura', '20.00')).toEqual({ valor: '30.16', origen: 'sugerido' });
+      expect(resolver('factura', '20.00')).toEqual({ valor: '30.50', origen: 'sugerido' });
       expect(resolver('factura', '20.00', '20')).toEqual({ valor: '20', origen: 'usuario' });
     });
 
@@ -1155,7 +1161,7 @@ describe('PVP review fields: tipoDocumento and precioVenta (S18)', () => {
       const conTodo = aplicar(base, ext, { tipo: 'tipo_documento', valor: 'factura' }, { tipo: 'precio_venta', lineaId, valor: '20' });
       expect(costoDe(base)).toBe('10.00');
       expect(calcularRevision({ extraccion: ext, contenido: conTodo })).toEqual(calcularRevision({ extraccion: ext, contenido: base }));
-      expect(resolver('factura', costoDe(base))).toEqual({ valor: '15.08', origen: 'sugerido' });
+      expect(resolver('factura', costoDe(base))).toEqual({ valor: '15.50', origen: 'sugerido' });
     });
 
     it('never guesses the document type from the taxes: an invoice line with 16 % VAT and no choice has no suggestion', () => {

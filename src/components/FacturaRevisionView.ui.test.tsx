@@ -1056,8 +1056,8 @@ describe('PVP suggestion: document type, subdued placeholder, typed price (S18)'
   });
 
   it.each([
-    ['revision-tipo-nota_entrega', '$13.00', '$1.04'],
-    ['revision-tipo-factura', '$15.08', '$1.2064'],
+    ['revision-tipo-nota_entrega', '$13.00', '$1.50'],
+    ['revision-tipo-factura', '$15.50', '$1.50'],
   ])('%s: cost 10 suggests %s (cost 0.80 suggests %s), shown as a placeholder over an empty field', async (boton, para10, para080) => {
     const repo = fakeRepo();
     await listaConCosto(repo);
@@ -1126,17 +1126,17 @@ describe('PVP suggestion: document type, subdued placeholder, typed price (S18)'
     expect(JSON.stringify(lastSaved(repo).contenido)).not.toMatch(/tipoDocumento|precioVenta/);
   });
 
-  it('without touching the PVP controls an existing product saves exactly its current catalog price, IVA included (S6)', async () => {
+  it('once the document type is chosen an existing product takes the 30 % suggestion instead of its catalog price', async () => {
     const repo = fakeRepo();
     await startRevision(repo);
     await confirmEverything();
     await pressId('revision-tipo-factura');
-    expect(valueOf(pvp(1))).toBe('12');
-    expect(maybeId(pvpEstado(1))).toBeNull();
-    expect(textOf(pvpDetalle(1))).toBe('Precio actual del inventario (IVA incluido): $12.00');
+    expect(valueOf(pvp(1))).toBe('');
+    expect(placeholderOf(pvp(1))).toBe('$1.50');
+    expect(textOf(pvpDetalle(1))).toContain('Se usará el precio sugerido (costo + 30 %): $1.50. Precio actual del inventario: $12.00.');
     await pressId('revision-guardar-productos');
     const saved = lastSaved(repo).contenido;
-    expect(saved.lineas.map(l => l.precioVenta)).toEqual(['12', '9.5', '4']);
+    expect(saved.lineas.map(l => l.precioVenta)).toEqual([undefined, undefined, undefined]);
     // Documentary quantity and cost are untouched by the catalog row.
     expect(saved.lineas.map(l => l.correcciones.cantidad ?? null)).toEqual([null, null, null]);
     expect(saved.lineas.map(l => l.correcciones.precioUnitario ?? null)).toEqual([null, null, null]);
@@ -1165,10 +1165,10 @@ describe('PVP suggestion: document type, subdued placeholder, typed price (S18)'
     await typeId('revision-linea-3-precioUnitario-motivo', 'Otro costo');
     await pressId('revision-linea-3-precioUnitario-aplicar');
     expect(valueOf(pvp(3))).toBe('20');
-    expect(placeholderOf(pvp(3))).toBe('$30.16');
+    expect(placeholderOf(pvp(3))).toBe('$30.50');
     await typeId(pvp(3), '');
     expect(valueOf(pvp(3))).toBe('');
-    expect(textOf(pvpDetalle(3))).toContain('Se usará el precio sugerido: $30.16');
+    expect(textOf(pvpDetalle(3))).toContain('Se usará el precio sugerido: $30.50');
     await pressId('revision-guardar-productos');
     expect(JSON.stringify(lastSaved(repo).contenido.lineas)).not.toContain('precioVenta');
   });
@@ -1180,7 +1180,7 @@ describe('PVP suggestion: document type, subdued placeholder, typed price (S18)'
     await openView(repo);
     expect(valueOf(pvp(3))).toBe('20');
     expect(textOf(pvpDetalle(3))).toContain('Se usará tu precio: $20.00');
-    expect(placeholderOf(pvp(1))).toBe('$1.2064');
+    expect(placeholderOf(pvp(1))).toBe('$1.50');
     expect(byId('revision-tipo-factura').props.accessibilityState.selected).toBe(true);
     expect(textOf('revision-estado')).not.toBe('Con cambios sin guardar');
   });
@@ -2661,7 +2661,6 @@ describe('existing product price and inventory search (S6/S7)', () => {
         { tipo: 'decision_cabecera', campo: 'documentoCompletoConfirmado', valor: true },
         { tipo: 'decision_cabecera', campo: 'recepcionCompleta', valor: true },
         { tipo: 'decision_cabecera', campo: 'precioIncluyeIva', valor: false },
-        { tipo: 'tipo_documento', valor: 'factura' },
         ...base.lineas.flatMap((l, i): Array<Parameters<typeof aplicarEdicion>[2]> => [
           { tipo: 'factor_conversion', lineaId: l.lineaId, valor: '1' },
           { tipo: 'linea_escalar', lineaId: l.lineaId, campo: 'tasaIva', valor: '16', motivo: 'IVA indicado manualmente: 16 %' },
@@ -2793,7 +2792,7 @@ describe('existing product price and inventory search (S6/S7)', () => {
     // The checklist agrees with the footer: no "Sin bloqueos" while prices are pending (NEW-V3).
     expect(textOf('revision-bloqueos')).not.toContain('Sin bloqueos');
     expect(textOf('revision-precios-pendientes')).toBe('Producto 1 · precio de ventaProducto 2 · precio de ventaProducto 3 · precio de venta');
-    expect(byId('revision-ir-precio-1').props.accessibilityHint).toMatch(/Usa el precio actual del inventario o escribe uno\./);
+    expect(byId('revision-ir-precio-1').props.accessibilityHint).toMatch(/usa el precio actual o escribe uno\./);
     expect(noSePuede('revision-materializar')).toBe(true);
     await pressId('revision-volver');
     await pressId('revision-linea-1-abrir');

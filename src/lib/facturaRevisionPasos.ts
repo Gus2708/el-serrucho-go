@@ -58,7 +58,7 @@ function estadoDeCodigoNuevo(verificacion: VerificacionCodigo | undefined): Esta
  * complete lookup found no other product using it (`verificacion`, for this exact code; absent means not answered yet).
  * Neither is a calculation blocker, but the purchase draft cannot use a missing code, so the line stays pending here.
  */
-export function estadoLinea(linea: LineaRevision, calculo: CalculoRevision, verificacion?: VerificacionCodigo): EstadoLinea {
+export function estadoLinea(linea: LineaRevision, calculo: CalculoRevision, verificacion?: VerificacionCodigo, tipoDocumento: string | null = null): EstadoLinea {
   const propios = new Set(calculo.bloqueos.filter(bloqueo => bloqueo.lineaId === linea.lineaId).map(bloqueo => bloqueo.codigo));
   if (linea.asociacion.tipo === 'pendiente') return 'elegir_producto';
   if (propios.has('iva_tasa_desconocida')) return 'falta_iva';
@@ -69,8 +69,7 @@ export function estadoLinea(linea: LineaRevision, calculo: CalculoRevision, veri
     if (pendiente) return pendiente;
   }
   if (propios.size > 0) return 'revisar';
-  // An existing product sells at a saved price; only a new product falls back to the cost-based suggestion.
-  return linea.asociacion.tipo === 'confirmado' && linea.precioVenta === undefined ? 'falta_precio' : 'listo';
+  return linea.asociacion.tipo === 'confirmado' && lineasSinPrecioVenta([linea], tipoDocumento).length > 0 ? 'falta_precio' : 'listo';
 }
 
 export function resumenLineas(estados: readonly EstadoLinea[]): { total: number; listas: number; porRevisar: number } {
@@ -352,22 +351,27 @@ export function margenGanancia(precioConIva: string | null, costoSinIva: string 
 
 /**
  * The edits of one explicit product choice, applied together. Choosing the same product again keeps any typed price;
- * any other choice takes that product's current catalog price (or none), so the previous product's price never carries
- * over. A new product has no catalog price: its existing cost-based suggestion applies.
+ * any other choice clears it, so the cost-based suggestion applies to new and existing products alike. Without a
+ * document type there is no suggestion yet, so an existing product keeps its current catalog price until one is chosen.
  */
 export function edicionesElegirProducto(
   linea: Pick<LineaRevision, 'lineaId' | 'asociacion'>,
   asociacion: AsociacionRevision,
-  producto: { readonly precio_venta?: unknown } | null
+  producto: { readonly precio_venta?: unknown } | null = null,
+  tipoDocumento: string | null = null
 ): Edicion[] {
   const ediciones: Edicion[] = [{ tipo: 'asociacion', lineaId: linea.lineaId, asociacion }];
   const mismoProducto = asociacion.tipo === 'confirmado' && linea.asociacion.tipo === 'confirmado' && linea.asociacion.codigoInterno === asociacion.codigoInterno;
   if (mismoProducto) return ediciones;
-  const valor = asociacion.tipo === 'confirmado' ? precioCatalogo(producto ?? undefined) : null;
+  const valor = asociacion.tipo === 'confirmado' && tipoDocumento === null ? precioCatalogo(producto ?? undefined) : null;
   return [...ediciones, { tipo: 'precio_venta', lineaId: linea.lineaId, valor }];
 }
 
-/** Existing products still without a saved selling price: approval and the purchase draft wait for them. */
-export function lineasSinPrecioVenta(lineas: readonly LineaRevision[]): string[] {
+/**
+ * Existing products with no price at all: nothing typed and, without a document type, no suggestion either. Approval and
+ * the purchase draft wait for them.
+ */
+export function lineasSinPrecioVenta(lineas: readonly LineaRevision[], tipoDocumento: string | null = null): string[] {
+  if (tipoDocumento !== null) return [];
   return lineas.filter(linea => linea.asociacion.tipo === 'confirmado' && linea.precioVenta === undefined).map(linea => linea.lineaId);
 }

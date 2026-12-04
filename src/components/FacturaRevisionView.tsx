@@ -438,8 +438,8 @@ export default function FacturaRevisionView(props: FacturaRevisionViewProps): Re
     const fila = control.extraccionesUsables.find(fila => fila.id === origen.resultado && fila.documentoSha256 === origen.documento && fila.facturaVersion === facturaVersion);
     if (control.carga === 'listo' && control.aviso?.tipo === 'ok' && fila) control.aplicarExtraccion(fila.id, null);
   }, [control, facturaId, ownerId, documento?.sha256, facturaVersion, props.getSessionUid]);
-  // An existing product without a saved selling price would be priced by the cost markup on the server: it must be adopted first.
-  const lineasSinPrecio = contenido ? lineasSinPrecioVenta(contenido.lineas) : [];
+  // Without a document type there is no suggestion, so an existing product with no typed price still needs one.
+  const lineasSinPrecio = contenido ? lineasSinPrecioVenta(contenido.lineas, contenido.cabecera.tipoDocumento ?? null) : [];
   const preciosPendientes = lineasSinPrecio.length;
   const puedeMaterializar = control.estadoVisible === 'Validada' && !editorDirty && !control.sucio && calculo?.sinBloqueos === true && control.ultimaFila?.aprobadoEn !== null && control.ultimaFila !== null && preciosPendientes === 0;
   const puedePreparar = !editorDirty && !control.conflicto && calculo?.sinBloqueos === true && preciosPendientes === 0 && (puedeMaterializar || control.puedeAprobar || control.puedeGuardar);
@@ -463,7 +463,7 @@ export default function FacturaRevisionView(props: FacturaRevisionViewProps): Re
     leer: (props.repository ?? facturaRevisionRepository).leerColisionesBarras,
   });
   const estados = contenido && calculo
-    ? contenido.lineas.filter(linea => !linea.excluido).map(linea => ({ lineaId: linea.lineaId, estado: estadoLinea(linea, calculo, verificaciones.get(linea.lineaId)) }))
+    ? contenido.lineas.filter(linea => !linea.excluido).map(linea => ({ lineaId: linea.lineaId, estado: estadoLinea(linea, calculo, verificaciones.get(linea.lineaId), contenido.cabecera.tipoDocumento ?? null) }))
     : [];
   const estadoPorLinea = new Map(estados.map(item => [item.lineaId, item.estado]));
   const lineasPorEscanear = estados.filter(item => item.estado === 'falta_codigo').map(item => item.lineaId);
@@ -656,9 +656,9 @@ export default function FacturaRevisionView(props: FacturaRevisionViewProps): Re
     mostrarLineaPedida();
   }
 
-  /** Applies a product identity with its catalog price; only a successful change of product drops the old invalid draft. */
+  /** Applies a product identity; only a successful change of product drops the old invalid draft. */
   function aplicarProducto(linea: BusquedaInventario, asociacion: AsociacionRevision, producto: { readonly precio_venta?: unknown } | null): { ok: boolean } {
-    const resultado = control.editarConAsociacion({ ...linea, ediciones: actual => edicionesElegirProducto(actual, asociacion, producto) });
+    const resultado = control.editarConAsociacion({ ...linea, ediciones: actual => edicionesElegirProducto(actual, asociacion, producto, contenido?.cabecera.tipoDocumento ?? null) });
     if (resultado.ok && linea.esperada.codigoInterno !== asociacion.codigoInterno) setBorradorPrecio(linea.lineaId, null);
     return resultado;
   }
@@ -742,13 +742,14 @@ export default function FacturaRevisionView(props: FacturaRevisionViewProps): Re
       notify('No se puede apartar', 'Completa la cantidad y el costo de este producto antes de apartarlo.');
       return;
     }
-    const precio = resolverPrecioVenta({ tipoDocumento: contenido.cabecera.tipoDocumento ?? null, costoNetoUnitario: linea.costoNetoUnitarioStock, precioVenta: revisada.precioVenta ?? null });
+    const precio = resolverPrecioVenta({ tipoDocumento: contenido.cabecera.tipoDocumento ?? null, costoNetoUnitario: linea.costoNetoUnitarioStock, precioVenta: revisada.precioVenta ?? null, tasaIva: linea.tasaIva });
     const numero = efectiva?.campos.numeroDocumento.valor ?? null;
     const codigoFactura = codigoHybrid(linea.codigoProveedor ?? '');
     setApartando(lineaId);
     try {
       await (props.apartar ?? apartarEnBorrador)({
         userId: ownerId,
+        facturaId,
         titulo: `Apartados factura ${numero ?? facturaId.slice(0, 8)}`,
         proveedorNombre: efectiva?.campos.proveedorNombre.valor ?? null,
         numeroDocumento: numero,
@@ -1333,7 +1334,7 @@ export default function FacturaRevisionView(props: FacturaRevisionViewProps): Re
               key={lineaId}
               testID={`revision-ir-precio-${llave}`}
               titulo={`Producto ${numeroPorLinea.get(lineaId) ?? ''} · precio de venta`}
-              pista="Falta el precio de venta. Usa el precio actual del inventario o escribe uno."
+              pista="Falta el precio de venta. Elige factura o nota de entrega, usa el precio actual o escribe uno."
               onPress={() => abrirLinea(lineaId)}
             />
           );

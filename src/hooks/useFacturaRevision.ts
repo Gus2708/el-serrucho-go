@@ -562,7 +562,7 @@ export function useFacturaRevision(params: UseFacturaRevisionParams) {
     const esperada = actual.contenido?.lineas.find(l => l.lineaId === lineaId)?.asociacion;
     if (!asociacion || !esperada) return { ok: false };
     const producto = actual.productosCatalogo[codigoInterno] ?? null;
-    return editarConAsociacion({ lineaId, esperada, contexto, ediciones: linea => edicionesElegirProducto(linea, asociacion, producto) });
+    return editarConAsociacion({ lineaId, esperada, contexto, ediciones: linea => edicionesElegirProducto(linea, asociacion, producto, actual.contenido?.cabecera.tipoDocumento ?? null) });
   }, [editarConAsociacion]);
 
   const capturarCodigoNuevo = useCallback((lineaId: string, valor: string | null, contexto: string): { ok: boolean } => {

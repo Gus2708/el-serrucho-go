@@ -257,11 +257,12 @@ export default function FacturaRevisionLinea(props: FacturaRevisionLineaProps): 
   const oculto = esUsd ? null : avisoImporteOculto(moneda);
   const monto = (valor: string | null): string => oculto ?? formatoUsdExacto(valor);
   const costoNetoUnitario = calculo?.costoNetoUnitarioStock ?? null;
-  // An existing product sells at its own shelf price (IVA included); only a new product gets the cost-based suggestion.
+  // New and existing products start from the cost-based suggestion; the current shelf price is offered next to it.
   const existente = efectiva.asociacion.tipo === 'confirmado';
   const actual = existente && precioCatalogo?.estado === 'listo' ? precioCatalogo.valor : null;
-  const sugerido = existente ? null : resolverPrecioVenta({ tipoDocumento, costoNetoUnitario, precioVenta: null });
-  const aplicado = resolverPrecioVenta({ tipoDocumento, costoNetoUnitario, precioVenta });
+  const tasaIva = calculo?.tasaIva ?? null;
+  const sugerido = resolverPrecioVenta({ tipoDocumento, costoNetoUnitario, precioVenta: null, tasaIva });
+  const aplicado = resolverPrecioVenta({ tipoDocumento, costoNetoUnitario, precioVenta, tasaIva });
   // A picked inventory product starts from its current shelf price; the field edits that price until it is applied.
   const elegidoPendiente = inventario.producto;
   const textoPendiente = textoPrecioPendiente();
@@ -298,6 +299,7 @@ export default function FacturaRevisionLinea(props: FacturaRevisionLineaProps): 
     if (precioVenta !== null) {
       return { texto: `Se usará tu precio: ${formatoUsdExacto(precioVenta)}${actual === null ? '' : `. Precio actual del inventario: ${formatoUsdExacto(actual)}.`}`, tono: 'muted' };
     }
+    if (aplicado) return { texto: `Se usará el precio sugerido (costo + 30 %): ${formatoUsdExacto(aplicado.valor)}.${actual === null ? '' : ` Precio actual del inventario: ${formatoUsdExacto(actual)}.`}`, tono: 'muted' };
     if (actual !== null) return { texto: `Precio actual del inventario sin aplicar: ${formatoUsdExacto(actual)}. Úsalo o escribe otro precio antes de confirmar.`, tono: 'warning' };
     if (precioCatalogo?.estado === 'no_disponible') return { texto: 'No se pudo leer el precio actual del inventario: escribe el precio de venta.', tono: 'warning' };
     return { texto: 'Leyendo el precio actual del inventario…', tono: 'muted' };
@@ -306,7 +308,7 @@ export default function FacturaRevisionLinea(props: FacturaRevisionLineaProps): 
   function textoPrecioPendiente(): string | null {
     if (elegidoPendiente === null) return null;
     if (precioPendiente?.codigo === elegidoPendiente.codigo_interno) return precioPendiente.texto;
-    return precioDeCatalogo(elegidoPendiente) ?? '';
+    return tipoDocumento === null ? precioDeCatalogo(elegidoPendiente) ?? '' : '';
   }
 
   function cambiarPrecioPendiente(texto: string): void {
@@ -317,7 +319,7 @@ export default function FacturaRevisionLinea(props: FacturaRevisionLineaProps): 
   function precioParaMargen(): string | null {
     if (textoPendienteNormalizado !== null) return pendienteInvalido ? null : textoPendienteNormalizado;
     if (borradorPrecio !== undefined) return null;
-    if (existente) return precioVenta ?? actual;
+    if (existente) return aplicado?.valor ?? actual;
     return aplicado?.valor ?? null;
   }
 
@@ -718,7 +720,7 @@ function textoCatalogoAnterior(producto: Producto | null): string | null {
 
   function placeholderPrecio(): string {
     if (textoPendiente !== null) return 'Escribe el precio de venta';
-    if (existente) return actual === null ? 'Escribe el precio de venta' : formatoUsdExacto(actual);
+    if (existente && !sugerido) return actual === null ? 'Escribe el precio de venta' : formatoUsdExacto(actual);
     return sugerido ? formatoUsdExacto(sugerido.valor) : 'Sin precio sugerido';
   }
 

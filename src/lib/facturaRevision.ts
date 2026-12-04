@@ -577,6 +577,10 @@ export function aplicarEdicion(
       break;
     case 'tipo_documento':
       siguiente = { ...contenido, cabecera: edicion.valor === null ? quitarClave(contenido.cabecera, 'tipoDocumento') : { ...contenido.cabecera, tipoDocumento: edicion.valor } };
+      // Prices saved before the document type was known are catalog prices: drop them so the suggestion applies.
+      if (edicion.valor !== null && (contenido.cabecera.tipoDocumento ?? null) === null) {
+        siguiente = { ...siguiente, lineas: siguiente.lineas.map(l => (l.asociacion.tipo === 'confirmado' ? quitarClave(l, 'precioVenta') : l)) };
+      }
       break;
     case 'precio_venta':
       siguiente = actualizarLinea(edicion.lineaId, l => (edicion.valor === null ? quitarClave(l, 'precioVenta') : { ...l, precioVenta: edicion.valor }));
@@ -1293,7 +1297,6 @@ export function calcularRevision(input: {
 // ── PVP suggestion (derived, never stored) ──────────────────────────────────
 
 const MARGEN_PVP = parseDecimal('1.30') as Decimal;
-const FACTOR_IVA_PVP = parseDecimal('1.16') as Decimal;
 
 export interface PrecioVentaResuelto {
   readonly valor: string;
@@ -1301,22 +1304,24 @@ export interface PrecioVentaResuelto {
 }
 
 /**
- * The PVP that applies to a line. A typed price always wins. Otherwise the suggestion is the exact net unit cost
- * with a 30 % markup (not margin), plus a sequential x1.16 for an invoice; a delivery note carries no VAT. Without a
- * chosen document type or a known cost there is no suggestion. Display and review aid only: no rounding rule is
- * approved, nothing here is persisted, and a later purchase step must recompute from the approved data.
+ * The PVP that applies to a line, new or existing. A typed price always wins. Otherwise: net unit cost with a 30 %
+ * markup (not margin), plus VAT for an invoice at the line's rate (the one answered for the invoice, 16 % when absent,
+ * none for an exempt line); a delivery note carries no VAT. The result is rounded up to the next $0.50. Without a chosen
+ * document type or a known cost there is no suggestion.
  */
 export function resolverPrecioVenta(input: {
   readonly tipoDocumento: TipoDocumento | null;
   readonly costoNetoUnitario: string | null;
   readonly precioVenta: string | null;
+  readonly tasaIva?: string | null;
 }): PrecioVentaResuelto | null {
   if (input.precioVenta !== null) return { valor: input.precioVenta, origen: 'usuario' };
   const costo = input.costoNetoUnitario === null ? null : parseDecimal(input.costoNetoUnitario);
-  if (input.tipoDocumento === null || costo === null) return null;
-  const conMargen = mulDecimal(costo, MARGEN_PVP);
-  const sugerido = input.tipoDocumento === 'factura' ? mulDecimal(conMargen, FACTOR_IVA_PVP) : conMargen;
-  return isZeroDecimal(sugerido) ? null : { valor: toDecimalString(sugerido, 2), origen: 'sugerido' };
+  if (input.tipoDocumento === null || costo === null || isZeroDecimal(costo)) return null;
+  const iva = input.tipoDocumento === 'factura' ? Number(input.tasaIva ?? '16') : 0;
+  const exacto = Number(toDecimalString(mulDecimal(costo, MARGEN_PVP))) * (1 + iva / 100);
+  // The epsilon keeps an exact multiple of 0.50 from being pushed up by floating point noise.
+  return { valor: (Math.ceil(exacto * 2 - 1e-7) / 2).toFixed(2), origen: 'sugerido' };
 }
 
 // ── Review state ────────────────────────────────────────────────────────────

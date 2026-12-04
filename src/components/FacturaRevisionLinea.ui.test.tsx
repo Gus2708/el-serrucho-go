@@ -541,14 +541,14 @@ describe('detected cost next to the selling price (S2)', () => {
     draw(props(undefined, { calculo: calculo({ costoNetoUnitarioStock: '1.6', base: '9.60' }), tipoDocumento: 'nota_entrega' }));
     expect(screen.queryByTestId(`${ID}-pvp-costo-neto`)).toBeNull();
     expect(screen.getByTestId(`${ID}-costo-factura`).props.value).toBe('1.6');
-    expect(screen.getByTestId(`${ID}-pvp-valor`).props.placeholder).toBe('$2.08');
+    expect(screen.getByTestId(`${ID}-pvp-valor`).props.placeholder).toBe('$2.50');
     expect(textos(`${ID}-pvp-valor-nota`)).toEqual(['Déjalo vacío para usar el precio sugerido.']);
     expect(textos(`${ID}-subtotal`)).toEqual(['Subtotal ', '$9.60']);
     // The applied suggestion is no action to take: its sentence moves to the existing disclosure.
     expect(screen.queryByTestId(`${ID}-pvp-estado`)).toBeNull();
     expect(screen.queryByTestId(`${ID}-pvp-detalle`)).toBeNull();
     fireEvent.press(screen.getByTestId(`${ID}-mas`));
-    expect(textos(`${ID}-pvp-detalle`)).toEqual(['Se usará el precio sugerido: $2.08. Escribe un precio para cambiarlo.']);
+    expect(textos(`${ID}-pvp-detalle`)).toEqual(['Se usará el precio sugerido: $2.50. Escribe un precio para cambiarlo.']);
   });
 
   it('strips trailing decimal zeros from quantity and cost inputs, shows Antes caption, and scales edited net cost back to precioUnitario', () => {
@@ -647,7 +647,7 @@ describe('existing product selling price (S6)', () => {
   });
 
   it('shows the current price of a saved product without a price as not applied, and applies it only on request', () => {
-    const p = props(undefined, { efectiva: confirmada(), calculo, tipoDocumento: 'factura', precioVenta: null, precioCatalogo: { estado: 'listo', valor: '25' } });
+    const p = props(undefined, { efectiva: confirmada(), calculo, precioVenta: null, precioCatalogo: { estado: 'listo', valor: '25' } });
     draw(p);
     // The current price is a muted reference, not active text that looks applied (NEW-V1).
     expect(valor()).toBe('');
@@ -672,14 +672,14 @@ describe('existing product selling price (S6)', () => {
     expect(textos(`${ID}-pvp-detalle`)).toEqual(['Se usará tu precio: $20.00. Precio actual del inventario: $18.00.']);
   });
 
-  it('never proposes the cost markup for an existing product, while reading or when the price is unavailable', () => {
-    const view = draw(props(undefined, { efectiva: confirmada(), calculo, tipoDocumento: 'factura', precioCatalogo: { estado: 'cargando' } }));
+  it('never proposes the cost markup for an existing product without a document type, while reading or when the price is unavailable', () => {
+    const view = draw(props(undefined, { efectiva: confirmada(), calculo, precioCatalogo: { estado: 'cargando' } }));
     expect(valor()).toBe('');
     expect(screen.getByTestId(`${ID}-pvp-valor`).props.placeholder).toBe('Escribe el precio de venta');
     expect(screen.queryByTestId(`${ID}-pvp-estado`)).toBeNull();
     fireEvent.press(screen.getByTestId(`${ID}-mas`));
     expect(textos(`${ID}-pvp-detalle`)).toEqual(['Leyendo el precio actual del inventario…']);
-    view.rerender(<ThemeProvider><FacturaRevisionLinea {...props(undefined, { efectiva: confirmada(), calculo, tipoDocumento: 'factura', precioCatalogo: { estado: 'no_disponible' } })} /></ThemeProvider>);
+    view.rerender(<ThemeProvider><FacturaRevisionLinea {...props(undefined, { efectiva: confirmada(), calculo, precioCatalogo: { estado: 'no_disponible' } })} /></ThemeProvider>);
     expect(textos(`${ID}-pvp-estado`)).toEqual(['No se pudo leer el precio actual del inventario: escribe el precio de venta.']);
     expect(JSON.stringify(screen.toJSON())).not.toMatch(/sugerido|33\.06/);
   });

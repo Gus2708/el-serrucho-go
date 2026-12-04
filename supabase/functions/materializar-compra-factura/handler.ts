@@ -161,6 +161,7 @@ function buildDraft(invoice: StoredInvoice, revision: StoredRevision, extraction
     const resolvedPrice = resolverPrecioVenta({
       tipoDocumento: contenido.cabecera.tipoDocumento ?? null,
       costoNetoUnitario: line.costoNetoUnitarioStock,
+      tasaIva: line.tasaIva,
       precioVenta: revision.contenido && isRecord(revision.contenido)
         ? (Array.isArray(revision.contenido.lineas)
           ? (revision.contenido.lineas.find(row => isRecord(row) && row.lineaId === line.lineaId) as Record<string, unknown> | undefined)?.precioVenta as string | undefined ?? null

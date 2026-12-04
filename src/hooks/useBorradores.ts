@@ -121,6 +121,7 @@ export async function reanudarBorradorPedido(id: number): Promise<void> {
 
 export interface ProductoApartado {
   readonly userId: string;
+  readonly facturaId?: string;
   readonly titulo: string;
   readonly proveedorNombre: string | null;
   readonly numeroDocumento: string | null;
@@ -128,11 +129,25 @@ export interface ProductoApartado {
 }
 
 /**
+ * Hybrid aborts a purchase when the supplier name differs from its directory. Returns the directory code and name of the
+ * invoice's supplier, or nothing when it cannot be resolved (the draft then keeps the printed name).
+ */
+async function proveedorDeDirectorio(facturaId: string | undefined): Promise<{ proveedor_codigo?: string; proveedor_nombre?: string }> {
+  if (!facturaId) return {};
+  const factura = await supabase.from('facturas_proveedores').select('proveedor_codigo').eq('id', facturaId).maybeSingle();
+  const codigo = factura.data?.proveedor_codigo as string | null | undefined;
+  if (!codigo) return {};
+  const directorio = await supabase.from('proveedores').select('nombre').eq('codigo', codigo).maybeSingle();
+  const nombre = directorio.data?.nombre as string | null | undefined;
+  return nombre ? { proveedor_codigo: codigo, proveedor_nombre: nombre } : {};
+}
+
+/**
  * Adds a product set aside from an invoice review to the user's separate purchase draft with this title,
  * creating the draft the first time. The draft is an ordinary unlinked purchase, emitted later on its own.
  * A code already in the draft gets a numeric suffix so both rows survive until the user scans the real one.
  */
-export async function apartarEnBorrador({ userId, titulo, proveedorNombre, numeroDocumento, item }: ProductoApartado): Promise<number> {
+export async function apartarEnBorrador({ userId, facturaId, titulo, proveedorNombre, numeroDocumento, item }: ProductoApartado): Promise<number> {
   const existente = await supabase
     .from('compras_app')
     .select('id')
@@ -146,9 +161,10 @@ export async function apartarEnBorrador({ userId, titulo, proveedorNombre, numer
 
   let compraId = existente.data?.id as number | undefined;
   if (compraId === undefined) {
+    const proveedor = await proveedorDeDirectorio(facturaId);
     const creada = await supabase
       .from('compras_app')
-      .insert({ creado_por: userId, status: 'borrador', titulo, proveedor_nombre: proveedorNombre, numero_documento: numeroDocumento })
+      .insert({ creado_por: userId, status: 'borrador', titulo, proveedor_nombre: proveedorNombre, ...proveedor, numero_documento: numeroDocumento })
       .select('id')
       .single();
     if (creada.error) throw creada.error;
