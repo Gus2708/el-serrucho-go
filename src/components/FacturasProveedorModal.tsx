@@ -9,6 +9,7 @@ import { pressScale } from '../theme/motion';
 import { useDeviceSize } from '../hooks/useDeviceSize';
 import { PressableScale } from './PressableScale';
 import FacturaProveedorEditor from './FacturaProveedorEditor';
+import FacturaLoteSubida from './FacturaLoteSubida';
 import { useUserRole } from '../hooks/useUserRole';
 import { useEliminarFactura, useFacturaBorradores, useFacturaRecord, useFacturasList, type EliminarFacturaInput } from '../hooks/useFacturasProveedor';
 import { confirm } from '../lib/notify';
@@ -112,6 +113,7 @@ export default function FacturasProveedorModal({
   const ownerId = userAuth?.profile?.id ?? null;
 
   const [target, setTarget] = useState<EditorTarget | null>(null);
+  const [lote, setLote] = useState<boolean>(false);
   const list = useFacturasList(visible && target === null);
   const borradores = useFacturaBorradores(ownerId, visible && target === null);
   const detail = useFacturaRecord(target?.source === 'server' ? target.facturaId : null);
@@ -150,6 +152,7 @@ export default function FacturasProveedorModal({
 
   function handleClose(): void {
     setTarget(null);
+    setLote(false);
     onClose();
   }
 
@@ -278,6 +281,10 @@ export default function FacturasProveedorModal({
             <Feather name="plus" size={16} color={colors.onPrimary} />
             <Text style={[styles.newBtnText, { color: colors.onPrimary }]}>Nueva factura</Text>
           </PressableScale>
+          <PressableScale onPress={() => setLote(true)} dimmed={ownerId === null} disabled={ownerId === null} accessibilityRole="button" style={[styles.newBtn, { borderColor: colors.primary }]}>
+            <Feather name="layers" size={16} color={colors.primary} />
+            <Text style={[styles.newBtnText, { color: colors.primary }]}>Subir varias fotos</Text>
+          </PressableScale>
           <Text style={[styles.hint, { color: colors.textMuted }]}>
             Toma una foto de la factura. Cuando tú lo pidas, el sistema busca los productos y tú los confirmas. Al final se crea un borrador de compra.
           </Text>
@@ -317,10 +324,31 @@ export default function FacturasProveedorModal({
     );
   }
 
+  function requestClose(): void {
+    if (target !== null) closeEditor();
+    else if (lote) setLote(false);
+    else handleClose();
+  }
+
+  function renderContent(): React.JSX.Element {
+    if (target !== null) return renderEditor();
+    if (lote && ownerId !== null) {
+      return (
+        <FacturaLoteSubida
+          ownerId={ownerId}
+          proveedorCodigo={proveedorCodigo ?? undefined}
+          proveedorNombre={proveedorNombre ?? undefined}
+          onClose={() => setLote(false)}
+        />
+      );
+    }
+    return renderList();
+  }
+
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={target === null ? handleClose : closeEditor}>
+    <Modal visible={visible} animationType="slide" onRequestClose={requestClose}>
       <View style={[styles.flex, { backgroundColor: colors.bg, paddingTop: insets.top, paddingBottom: insets.bottom }]}>
-        {target === null ? renderList() : renderEditor()}
+        {renderContent()}
       </View>
     </Modal>
   );

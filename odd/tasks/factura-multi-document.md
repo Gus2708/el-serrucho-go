@@ -14,8 +14,8 @@ Branch `feat/factura-multi-document` | delivery `ask-on-risk` | tests `npx jest`
 ## Tasks
 
 - T1 (S3): per-sheet reading and merge in `procesar-factura-multimodal` | inline | done (see log)
-- T2 (S1, S2): batch upload that creates the records (one per invoice, one for all notes) | inline | in progress
-- T3 (S1): review list shows which sheet/document each line belongs to | inline | pending
+- T2 (S1, S2): batch upload that creates the records (one per invoice, one for all notes) | inline | done
+- T3 (S1): review list shows which sheet/document each line belongs to | inline | done
 
 ## Log
 
@@ -24,3 +24,4 @@ Branch `feat/factura-multi-document` | delivery `ask-on-risk` | tests `npx jest`
 - Constraint: one invoice record materializes into exactly one purchase, so 4 purchases = 4 records.
 - Engram mirror: pending (server unavailable this session).
 - T1 evidence: RED then GREEN, 86 extraction tests pass, `tsc` and `deno check` clean. Not deployed, not tried against the real model.
+- T2/T3 evidence: 1625 unit and 651 UI tests pass, `tsc` clean; the 9 real note photos survive the PDF round trip byte for byte. Not seen in a browser, not deployed, not tried against the real model.
