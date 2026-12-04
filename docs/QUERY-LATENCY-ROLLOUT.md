@@ -156,3 +156,13 @@ These are same-server catalog equality checks, not portable source digests or pe
 External evidence beside the original manifest: `history-registration-before.json`, `history-registration-execution.json`, `history-registration-after.json`, `history-registration-comparison.json` and `history-registration-readback.sql`. The original thirteen-file freeze remains the pre-application identity; only this authorized document append changes its documentation hash afterward. Frontend publication and deployed-web verification remain coordinator-owned. Accepted full-UI process-exit and Expo build warnings remain disclosed, unchanged.
 
 Risk: item 1 (migration-history metadata), item 2 (preserved deployed access state), item 5 (production operational environment). `skill_resolution: paths-injected`.
+
+## Web publication verified
+
+Version **1.2.24** was published through the explicitly authorized GitHub `origin/master` push, with separate database, dashboard, release and history-reconciliation commits. Source push ended at `832f6a2`; final documentation-only closure does not alter that verified application source. No APK or release-publisher command ran.
+
+Bounded deployed acceptance task `task_23782289115e` / `ctx_9071c69340d5` observed the new public entry `entry-b54024aa2ce131a22110bb57abf5fa44.js`, SHA-256 `c0fd20dc58b9f719ab8740881c1488b8eea0f310af7a210d2991da7c4f95d734`, containing the version and new hourly RPC caller. Two 120-second waits preceded propagation; the old asset was publicly served too, so this was not evidence of a user-only stale PWA cache. A normal authenticated page reload loaded the new asset without clearing browser state.
+
+Natural startup issued daily7, summary and hourly RPC requests with HTTP 200 and resource durations 330.7, 358.3 and 311.6 ms; no daily30 or legacy-hourly request was observed at startup. Mes requested daily30 successfully in 203.0 ms; Hoy requested hourly RPC successfully in 139.6 ms. Semana and returning Ayer reused cached data in bounded one-second windows. Three hourly RPC responses were 200, with zero legacy-hourly requests under the new asset.
+
+These are a single browser observation and selection-correlated metadata, not sustained performance guarantees, SQL execution times or independently captured POST date bodies. Public metadata did not expose the exact Git SHA. The accepted preexisting full-UI process non-exit and Expo build warning remain disclosed; all bounded production checks for this release completed. No manual business mutation, credential extraction or browser-state reset occurred. The user administration tab was preserved.
