@@ -1121,7 +1121,7 @@ function CompraItemCard({
 
         <View style={styles.fieldColumn}>
           <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>
-            {resultadoDescuento.tieneDescuento ? 'COSTO LISTA ($)' : 'COSTO ($)'}
+            {resultadoDescuento.tieneDescuento ? 'COSTO LISTA SIN IVA ($)' : 'COSTO SIN IVA ($)'}
           </Text>
           <TextInput
             testID={`compra-item-costo-input-${item.codigo_producto}`}
@@ -1632,7 +1632,7 @@ function ProductoNuevoModal({
 
               <View style={[styles.formField, styles.formFieldFlex]}>
                 <Text style={[styles.formLabel, { color: colors.textMuted }]}>
-                  {previewResultado.tieneDescuento ? 'COSTO LISTA ($)' : 'COSTO ($)'}
+                  {previewResultado.tieneDescuento ? 'COSTO LISTA SIN IVA ($)' : 'COSTO SIN IVA ($)'}
                 </Text>
                 <TextInput
                   testID="producto-nuevo-costo-input"

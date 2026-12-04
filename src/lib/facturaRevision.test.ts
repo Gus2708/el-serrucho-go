@@ -411,7 +411,8 @@ describe('calcularRevision: a clean invoice', () => {
   });
 
   it('blocks when VAT inclusion and product association are still pending', () => {
-    const calculo = calcularRevision({ extraccion: ext, contenido: crear(ext) });
+    const sinPrueba = { ...ext, cabecera: { ...ext.cabecera, subtotal: null } };
+    const calculo = calcularRevision({ extraccion: sinPrueba, contenido: crear(sinPrueba) });
     expect(codigos(calculo.bloqueos)).toEqual(expect.arrayContaining([
       'iva_inclusion_desconocida',
       'asociacion_pendiente',

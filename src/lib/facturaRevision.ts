@@ -418,8 +418,23 @@ const CABECERA_VACIA: CabeceraRevision = {
 };
 
 /**
+ * True only when the document itself shows that line prices exclude VAT: they add up to the printed subtotal
+ * and the VAT rows (taxed and exempt bases plus their VAT) exceed it. The 3 % IGTF row is not VAT.
+ * A large discount can hide the difference; then the question stays open for the user.
+ */
+function preciosSinIvaDemostrado({ cabecera, lineas }: FacturaExtraccionPayload): boolean {
+  const subtotal = Number(cabecera.subtotal ?? NaN);
+  const suma = lineas.reduce((total, linea) => total + Number(linea.cantidad ?? NaN) * Number(linea.precioUnitario ?? NaN), 0);
+  if (!(Math.abs(suma - subtotal) <= Math.max(0.05, subtotal * 0.005))) return false;
+  const filas = cabecera.impuestos.filter(fila => [0, 8, 16].includes(Number(fila.tasa ?? NaN)));
+  const iva = filas.reduce((total, fila) => total + Number(fila.monto ?? 0), 0);
+  const bases = filas.reduce((total, fila) => total + Number(fila.base ?? 0), 0);
+  return iva > 0 && bases + iva > subtotal + 0.05;
+}
+
+/**
  * First revision of an extraction: one pending line per raw line, in document order, repeated
- * supplier codes kept apart. Every decision starts unknown; nothing is confirmed on the user's behalf.
+ * supplier codes kept apart. Decisions start unknown, except that prices exclude VAT when the document proves it.
  * The allocator receives each slot's source numeroLinea, so a caller that re-applies an extraction
  * already seen in the invoice history (A/detach/A, A/B/A) can hand back that extraction's historical
  * lineaId for the same source line instead of minting a new one.
@@ -436,7 +451,7 @@ export function crearRevisionDesdeExtraccion(
     calculo_version: CALCULO_VERSION,
     matching_version: MATCHING_VERSION,
     extraccion_id: extraccionId,
-    cabecera: CABECERA_VACIA,
+    cabecera: preciosSinIvaDemostrado(extraccion) ? { ...CABECERA_VACIA, precioIncluyeIva: false } : CABECERA_VACIA,
     lineas: extraccion.lineas.map((linea, index) => lineaPendiente(ids[index], linea.numeroLinea)),
   };
   return validarContenidoRevision(contenido, extraccion);
