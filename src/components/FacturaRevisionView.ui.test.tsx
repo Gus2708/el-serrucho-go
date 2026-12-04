@@ -16,6 +16,7 @@ import type { FacturaExtraccionPayload } from '../lib/facturaExtractionContract'
 import { OWNER_A, OWNER_B, FACTURA_1, deferred, renderWithProviders, settle } from '../test-utils/facturaUiHarness';
 import { elSerrucho } from '../theme/brands/el-serrucho';
 import { useDeviceSize } from '../hooks/useDeviceSize';
+import type { ProductoApartado } from '../hooks/useBorradores';
 
 // The manual choice comes from the shared inventory search (S7): its rows are synthetic, with their current selling price.
 const mockInventario = [1, 2, 3].map(n => ({ codigo_interno: `SKU-${n}`, descripcion: `Articulo ${n} inventario`, unidad: 'UND', codigo_barras: '', costo: 1, precio_venta: [12, 9.5, 4][n - 1], existencia: n - 2, actualizado_en: '2026-01-01T00:00:00Z' }));
@@ -3225,5 +3226,38 @@ describe('productos mal leidos y nombre de productos nuevos', () => {
     await escribirYa('revision-linea-3-nombre', 'Articulo 3 galvanizado 1/2');
     await escribirYa('revision-linea-3-nombre', '');
     expect((await guardado(repo)).lineas[2].correcciones.descripcion?.valor).toBe('Articulo 3 galvanizado 1/2');
+  });
+
+  async function nuevoSinCodigo(repo: Mocks, apartar: jest.Mock): Promise<void> {
+    await revisarLeido(repo, { apartar });
+    await aProductos();
+    await pulsarYa('revision-linea-3-abrir');
+    await pulsarYa('revision-linea-3-nuevo-abrir');
+    await pulsarYa('revision-linea-3-nuevo-aplicar');
+  }
+
+  it('sets a new product without barcode aside in a separate draft and saves the invoice without it', async () => {
+    const repo = fakeRepo();
+    const apartar = jest.fn(async (_producto: ProductoApartado) => 99);
+    await nuevoSinCodigo(repo, apartar);
+    await pulsarYa('revision-linea-3-apartar');
+    expect(apartar).toHaveBeenCalledTimes(1);
+    const { item, userId, titulo } = apartar.mock.calls[0][0];
+    expect(userId).toBe(OWNER_A);
+    expect(titulo).toMatch(/^Apartados factura /);
+    expect(item).toMatchObject({ es_nuevo: true, cantidad: expect.any(Number), costo: expect.any(Number) });
+    expect(item.cantidad).toBeGreaterThan(0);
+    expect(screen.queryByTestId('revision-linea-3')).toBeNull();
+    const saved = repo.guardarRevision.mock.calls.at(-1)[0].contenido;
+    expect(saved.lineas.map((l: { excluido?: true }) => l.excluido ?? false)).toEqual([false, false, true]);
+  });
+
+  it('keeps the product in the invoice when the separate draft cannot be written', async () => {
+    const repo = fakeRepo();
+    const apartar = jest.fn(async (_producto: ProductoApartado): Promise<number> => { throw new Error('sin red'); });
+    await nuevoSinCodigo(repo, apartar);
+    await pulsarYa('revision-linea-3-apartar');
+    expect(screen.getByTestId('revision-linea-3')).toBeTruthy();
+    expect(repo.guardarRevision).not.toHaveBeenCalled();
   });
 });

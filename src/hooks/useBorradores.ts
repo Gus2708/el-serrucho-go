@@ -1,7 +1,7 @@
 import { useQuery, UseQueryResult } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { usePedido } from './usePedido';
-import { useCompra } from './useCompra';
+import { buildItemRows, useCompra, type CompraDraftItem } from './useCompra';
 import { fetchPedidoItemsForEdit } from './usePedidosHistory';
 import { fetchCompraItemsForEdit } from './useComprasHistory';
 import { isMissingDiscountColumnError, normalizarDescuentos } from '../lib/compraDescuentos';
@@ -117,6 +117,53 @@ export async function reanudarBorradorPedido(id: number): Promise<void> {
     nota:          data.nota ?? '',
     items,
   });
+}
+
+export interface ProductoApartado {
+  readonly userId: string;
+  readonly titulo: string;
+  readonly proveedorNombre: string | null;
+  readonly numeroDocumento: string | null;
+  readonly item: CompraDraftItem;
+}
+
+/**
+ * Adds a product set aside from an invoice review to the user's separate purchase draft with this title,
+ * creating the draft the first time. The draft is an ordinary unlinked purchase, emitted later on its own.
+ * A code already in the draft gets a numeric suffix so both rows survive until the user scans the real one.
+ */
+export async function apartarEnBorrador({ userId, titulo, proveedorNombre, numeroDocumento, item }: ProductoApartado): Promise<number> {
+  const existente = await supabase
+    .from('compras_app')
+    .select('id')
+    .eq('creado_por', userId)
+    .eq('status', 'borrador')
+    .eq('titulo', titulo)
+    .order('id', { ascending: true })
+    .limit(1)
+    .maybeSingle();
+  if (existente.error) throw existente.error;
+
+  let compraId = existente.data?.id as number | undefined;
+  if (compraId === undefined) {
+    const creada = await supabase
+      .from('compras_app')
+      .insert({ creado_por: userId, status: 'borrador', titulo, proveedor_nombre: proveedorNombre, numero_documento: numeroDocumento })
+      .select('id')
+      .single();
+    if (creada.error) throw creada.error;
+    compraId = creada.data.id as number;
+  }
+
+  const usados = await supabase.from('compras_app_items').select('codigo_producto').eq('compra_id', compraId);
+  if (usados.error) throw usados.error;
+  const codigos = new Set((usados.data ?? []).map(row => row.codigo_producto as string));
+  let codigo = item.codigo_producto;
+  for (let n = 2; codigos.has(codigo); n++) codigo = `${item.codigo_producto}-${n}`;
+
+  const insertado = await supabase.from('compras_app_items').insert(buildItemRows(compraId, [{ ...item, codigo_producto: codigo }], [], true));
+  if (insertado.error) throw insertado.error;
+  return compraId;
 }
 
 /** Carga el borrador en el armador de compras y lo deja listo para continuar. */

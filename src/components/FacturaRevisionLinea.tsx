@@ -74,6 +74,9 @@ export interface FacturaRevisionLineaProps {
   /** Marks the line as a new product through the view's fenced batch (the previous product's price never carries over). */
   onMarcarNuevo: (motivo: string) => { ok: boolean };
   capturaCodigo?: Omit<CapturaCodigoNuevoProps, 'id'> & { contexto: string };
+  /** Moves a new product still without a barcode to a separate purchase draft, so the rest can go on. */
+  onApartar?: () => void;
+  apartando?: boolean;
   /** What the person must do next on this line, from the review calculation. */
   estado: EstadoLinea;
   /** Reasons of the line's own blockers, already worded. */
@@ -804,6 +807,12 @@ function textoCatalogoAnterior(producto: Producto | null): string | null {
         {renderProducto()}
         {esNuevo ? renderNombreNuevo() : null}
         {estado === 'falta_codigo' ? <Texto small tone="warning">Escanea o escribe el código de barras del producto nuevo: sin él no se puede preparar el borrador de compra.</Texto> : null}
+        {estado === 'falta_codigo' && props.onApartar ? (
+          <>
+            <Boton testID={`${id}-apartar`} label={props.apartando ? 'Apartando…' : 'Apartar para después'} disabled={props.apartando} onPress={props.onApartar} />
+            <Texto small tone="muted">Lo pasa a un borrador aparte en Compras, con su nombre, cantidad, costo y precio, para escanearlo y emitirlo luego. Esta factura sigue con el resto.</Texto>
+          </>
+        ) : null}
         {esNuevo && props.capturaCodigo ? <FacturaCodigoBarrasNuevo key={props.capturaCodigo.contexto} {...props.capturaCodigo} id={id} codigoFactura={codigo} /> : null}
         {ivaIndicado ? null : <Texto testID={`${id}-iva-factura-aviso`} small tone="warning">Falta el IVA: indícalo una vez en &quot;IVA de la factura&quot;, arriba.</Texto>}
         {renderUnidades()}

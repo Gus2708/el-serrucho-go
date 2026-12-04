@@ -102,6 +102,7 @@ export default function ComprasView({ router, onEmitted, onSavedDraft }: Compras
     addItem,
     removeItem,
     updateItem,
+    cambiarCodigo,
     setNota,
     setNumeroDocumento,
     clear,
@@ -599,6 +600,7 @@ export default function ComprasView({ router, onEmitted, onSavedDraft }: Compras
                 colision={colisiones?.[item.codigo_producto] ?? null}
                 onRemove={() => removeItem(item.codigo_producto)}
                 onUpdate={updates => updateItem(item.codigo_producto, updates)}
+                onCambiarCodigo={nuevo => cambiarCodigo(item.codigo_producto, nuevo)}
                 onDiscountValidityChange={invalid => handleItemDiscountValidity(item.codigo_producto, invalid)}
               />
             ))}
@@ -913,6 +915,7 @@ interface CompraItemCardProps {
   colision:                 ColisionCodigo | null;  // producto que HybridLite cargaría en su lugar
   onRemove:                 () => void;
   onUpdate:                 (updates: Partial<CompraDraftItem>) => void;
+  onCambiarCodigo?:         (nuevo: string) => boolean;
   onDiscountValidityChange: (invalid: boolean) => void;
 }
 
@@ -923,9 +926,20 @@ function CompraItemCard({
   colision,
   onRemove,
   onUpdate,
+  onCambiarCodigo,
   onDiscountValidityChange,
 }: CompraItemCardProps): React.JSX.Element {
   const { colors, formatUSD } = useTheme();
+  const [codigoInput, setCodigoInput] = useState<string>(item.codigo_producto);
+  const [escaneando, setEscaneando] = useState(false);
+
+  function aplicarCodigo(valor: string): void {
+    if (!onCambiarCodigo || valor === item.codigo_producto) return;
+    if (!onCambiarCodigo(valor)) {
+      notify('Código no válido', `"${valor}" está vacío o ya está en esta compra.`);
+      setCodigoInput(item.codigo_producto);
+    }
+  }
   const costoLista = item.costo_lista !== undefined ? item.costo_lista : item.costo;
   const [cantidadInput, setCantidadInput] = useState<string>(() =>
     formatCantidadConAjuste(item.cantidad, item.es_ajuste)
@@ -1050,7 +1064,37 @@ function CompraItemCard({
               </View>
             ) : null}
           </View>
-          <Text style={[styles.itemCode, { color: colors.textMuted }]}>{item.codigo_producto}</Text>
+          {item.es_nuevo && onCambiarCodigo ? (
+            <View style={styles.codigoNuevoRow}>
+              <TextInput
+                testID={`compra-item-codigo-${item.codigo_producto}`}
+                accessibilityLabel="Código del producto nuevo"
+                style={[styles.itemCode, styles.codigoNuevoInput, { color: colors.text, borderColor: colors.border }]}
+                value={codigoInput}
+                onChangeText={v => setCodigoInput(codigoHybrid(v))}
+                onBlur={() => aplicarCodigo(codigoInput)}
+                onSubmitEditing={() => aplicarCodigo(codigoInput)}
+                autoCapitalize="characters"
+              />
+              <PressableScale testID={`compra-item-escanear-${item.codigo_producto}`} accessibilityLabel="Escanear código" onPress={() => setEscaneando(true)} hitSlop={8} activeScale={pressScale.icon}>
+                <Feather name="camera" size={16} color={colors.primary} />
+              </PressableScale>
+              {escaneando ? (
+                <BarcodeScannerModal
+                  visible
+                  onClose={() => setEscaneando(false)}
+                  onScan={data => {
+                    setEscaneando(false);
+                    const valor = codigoHybrid(data);
+                    setCodigoInput(valor);
+                    aplicarCodigo(valor);
+                  }}
+                />
+              ) : null}
+            </View>
+          ) : (
+            <Text style={[styles.itemCode, { color: colors.textMuted }]}>{item.codigo_producto}</Text>
+          )}
           {item.referencia ? (
             <Text style={[styles.itemRef, { color: colors.textMuted }]} numberOfLines={1}>
               Ref: {item.referencia}
@@ -1853,6 +1897,8 @@ const styles = StyleSheet.create({
   itemNameInput: { fontSize: scaleFont(13), fontFamily: 'JetBrainsMono_700Bold', padding: 0 },
   itemDescCounter: { fontSize: scaleFont(9), fontFamily: 'JetBrainsMono_400Regular', marginTop: 2 },
   itemCode:  { fontSize: scaleFont(11), fontFamily: 'JetBrainsMono_400Regular', marginTop: 1 },
+  codigoNuevoRow:   { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 2 },
+  codigoNuevoInput: { flex: 1, borderWidth: 0.5, borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2 },
   itemRef:   { fontSize: scaleFont(10), fontFamily: 'JetBrainsMono_400Regular', marginTop: 1 },
   removeBtn: { padding: 4, marginLeft: 8 },
   nuevoBadge: {

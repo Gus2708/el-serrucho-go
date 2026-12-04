@@ -69,6 +69,17 @@ describe('useCompra autosave draft', () => {
     expect(existente).toMatchObject({ codigo_producto: 'P-001', descripcion: 'Pintura caucho' });
   });
 
+  it('replaces a new product code with the scanned one and refuses an empty or repeated code', () => {
+    useCompra.getState().addItem({ ...sampleItem, codigo_producto: '03-016-051', es_nuevo: true });
+    useCompra.getState().addItem(sampleItem);
+    expect(useCompra.getState().cambiarCodigo('03-016-051', '  7591234567890 ')).toBe(true);
+    expect(useCompra.getState().items.map(i => i.codigo_producto)).toEqual(['7591234567890', 'P-001']);
+    expect(useCompra.getState().cambiarCodigo('7591234567890', 'P-001')).toBe(false);
+    expect(useCompra.getState().cambiarCodigo('7591234567890', ' ')).toBe(false);
+    expect(useCompra.getState().cambiarCodigo('P-001', 'X-1')).toBe(true);
+    expect(useCompra.getState().items[1].codigo_producto).toBe('P-001');
+  });
+
   it('refuses to reload an already emitted purchase into the builder', async () => {
     jest.mocked(supabase.from).mockReturnValueOnce({
       select: () => ({ eq: () => ({ single: async () => ({ data: { id: 31, status: 'emitido' }, error: null }) }) }),

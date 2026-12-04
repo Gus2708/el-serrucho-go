@@ -28,7 +28,9 @@ import { facturaRevisionRepository, useFacturaRevision, type EstadoVisible, type
 import { getFacturaSessionUid } from '../hooks/useFacturasProveedor';
 import { supabase } from '../lib/supabase';
 import { notify } from '../lib/notify';
-import { reanudarBorradorCompra } from '../hooks/useBorradores';
+import { apartarEnBorrador, reanudarBorradorCompra, type ProductoApartado } from '../hooks/useBorradores';
+import { resolverPrecioVenta } from '../lib/facturaRevision';
+import { codigoHybrid } from '../lib/textoHybrid';
 import FacturaRevisionCabecera, { Boton, BotonDespliegue, ConfirmacionesCompra, EtiquetaSeccion, Entrada, ListasTecnicasCabecera, Segmentado, Tarjeta, Texto, avisoImporteOculto, formatoUsdExacto } from './FacturaRevisionCabecera';
 import FacturaRevisionLinea from './FacturaRevisionLinea';
 import FacturaRevisionPos from './FacturaRevisionPos';
@@ -70,6 +72,8 @@ export interface FacturaRevisionViewProps {
   onDirtyChange?: (dirty: boolean) => void;
   /** Stock reader for the read-only Hybrid impact; defaults to the shared `fetchExistencias`. */
   leerExistencias?: UseFacturaRevisionParams['leerExistencias'];
+  /** Writes a set-aside product to the separate purchase draft; defaults to `apartarEnBorrador`. */
+  apartar?: (producto: ProductoApartado) => Promise<number>;
 }
 
 const BLOQUEOS: Record<CodigoBloqueo, string> = {
@@ -378,6 +382,9 @@ export default function FacturaRevisionView(props: FacturaRevisionViewProps): Re
     leerExistencias: props.leerExistencias,
   });
   const [materializando, setMaterializando] = useState(false);
+  const [apartando, setApartando] = useState<string | null>(null);
+  // Line set aside and excluded, waiting for the next render so the save carries the exclusion.
+  const [guardarApartado, setGuardarApartado] = useState<{ lineaId: string; titulo: string } | null>(null);
   const [motivoGuardado, setMotivoGuardado] = useState('');
   const [motivoReemplazo, setMotivoReemplazo] = useState('');
   const [nueva, setNueva] = useState({ descripcion: '', codigo: '', cantidad: '', unidad: '', precio: '', iva: '', motivo: '' });
@@ -720,6 +727,72 @@ export default function FacturaRevisionView(props: FacturaRevisionViewProps): Re
     }
   }
 
+  /**
+   * Sets a new product without a barcode aside: it goes to the user's separate purchase draft first, and only then is
+   * the line excluded from this invoice and the review saved, so a failed write never loses the product.
+   */
+  async function apartarProducto(lineaId: string): Promise<void> {
+    if (!contenido || !calculo || apartando !== null) return;
+    const linea = calculo.lineas.find(l => l.lineaId === lineaId);
+    const revisada = contenido.lineas.find(l => l.lineaId === lineaId);
+    // Before the invoice's VAT is decided the net cost is unknown: the printed figures are used and stay editable in the draft.
+    const cantidad = Number(linea?.cantidadStock ?? linea?.cantidadDocumento ?? NaN);
+    const costo = Number(linea?.costoNetoUnitarioStock ?? linea?.precioUnitario ?? NaN);
+    if (!linea || !revisada || !(cantidad > 0) || !(costo > 0) || !linea.descripcion) {
+      notify('No se puede apartar', 'Completa la cantidad y el costo de este producto antes de apartarlo.');
+      return;
+    }
+    const precio = resolverPrecioVenta({ tipoDocumento: contenido.cabecera.tipoDocumento ?? null, costoNetoUnitario: linea.costoNetoUnitarioStock, precioVenta: revisada.precioVenta ?? null });
+    const numero = efectiva?.campos.numeroDocumento.valor ?? null;
+    const codigoFactura = codigoHybrid(linea.codigoProveedor ?? '');
+    setApartando(lineaId);
+    try {
+      await (props.apartar ?? apartarEnBorrador)({
+        userId: ownerId,
+        titulo: `Apartados factura ${numero ?? facturaId.slice(0, 8)}`,
+        proveedorNombre: efectiva?.campos.proveedorNombre.valor ?? null,
+        numeroDocumento: numero,
+        item: {
+          // Placeholder until the real barcode is scanned in the builder; the invoice code stays as the reference.
+          codigo_producto: codigoFactura || `APARTADO-${linea.numeroLinea ?? 1}`,
+          descripcion: linea.descripcion,
+          cantidad,
+          costo,
+          precio: precio ? Number(precio.valor) : 0,
+          referencia: linea.codigoProveedor,
+          es_nuevo: true,
+        },
+      });
+    } catch (error) {
+      notify('No se pudo apartar', error instanceof Error ? error.message : 'Revisa la conexión e intenta de nuevo.');
+      setApartando(null);
+      return;
+    }
+    const titulo = `Apartados factura ${numero ?? facturaId.slice(0, 8)}`;
+    if (control.editar({ tipo: 'excluir_linea', lineaId, excluido: true }).ok) {
+      setGuardarApartado({ lineaId, titulo });
+    } else {
+      avisarApartado(false, titulo);
+    }
+  }
+
+  function avisarApartado(guardada: boolean, titulo: string): void {
+    setApartando(null);
+    notify(
+      guardada ? 'Producto apartado' : 'Apartado sin guardar la factura',
+      guardada
+        ? `Quedó en Compras > Borradores ("${titulo}"). Escanea su código ahí cuando lo tengas.`
+        : 'El producto ya está en el borrador aparte. Quítalo de esta factura con "Eliminar producto mal leído" y guarda, para no comprarlo dos veces.',
+    );
+  }
+
+  useEffect(() => {
+    if (!guardarApartado || !contenido?.lineas.some(l => l.lineaId === guardarApartado.lineaId && l.excluido)) return;
+    const { titulo } = guardarApartado;
+    setGuardarApartado(null);
+    void control.guardar('Producto apartado para otra compra').then(guardada => avisarApartado(guardada, titulo));
+  }, [guardarApartado, contenido]);
+
   function guardarRevision(): void {
     if (hayBorradorPrecio) return;
     void control.guardar(motivoGuardado).then(guardada => {
@@ -1001,6 +1074,8 @@ export default function FacturaRevisionView(props: FacturaRevisionViewProps): Re
         onEditar={control.editar}
         onElegirCandidato={codigo => elegirSugerencia(linea, codigo, contextoCaptura)}
         onMarcarNuevo={motivo => marcarNuevo(linea, motivo, contextoCaptura)}
+        onApartar={linea.numeroLinea !== null ? () => { void apartarProducto(linea.lineaId); } : undefined}
+        apartando={apartando === linea.lineaId}
         precioCatalogo={linea.asociacion.tipo === 'confirmado' && linea.asociacion.codigoInterno !== null ? control.precioCatalogoDe(linea.asociacion.codigoInterno) : null}
         productoElegido={linea.asociacion.tipo === 'confirmado' && linea.asociacion.codigoInterno !== null ? control.productoCatalogoDe(linea.asociacion.codigoInterno) ?? null : null}
         onUsarPrecioActual={() => usarPrecioActual(linea, contextoCaptura)}

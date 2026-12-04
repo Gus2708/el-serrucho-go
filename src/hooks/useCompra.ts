@@ -75,6 +75,8 @@ interface CompraStore {
   addItem:                (item: CompraDraftItem) => void;
   removeItem:             (codigo: string) => void;
   updateItem:             (codigo: string, updates: Partial<CompraDraftItem>) => void;
+  /** Replaces a new product's code (e.g. scanned later). False when it is empty or already in the list. */
+  cambiarCodigo:          (viejo: string, nuevo: string) => boolean;
   setNota:                (nota: string) => void;
   setTitulo:              (titulo: string) => void;
   setNumeroDocumento:     (numero: string) => void;
@@ -206,6 +208,14 @@ export const useCompra = create<CompraStore>()((set, get) => ({
         );
       }),
     });
+  },
+
+  cambiarCodigo: (viejo, nuevo) => {
+    const codigo = codigoHybrid(nuevo);
+    const { items } = get();
+    if (!codigo || items.some(i => i.codigo_producto === codigo && i.codigo_producto !== viejo)) return false;
+    set({ items: items.map(i => (i.codigo_producto === viejo && i.es_nuevo ? { ...i, codigo_producto: codigo } : i)) });
+    return true;
   },
 
   setNota: (nota) => set({ nota }),
@@ -717,7 +727,7 @@ async function compensarExistenciasNegativas(items: CompraDraftItem[]): Promise<
   });
 }
 
-function buildItemRows(
+export function buildItemRows(
   compraId: number,
   items: CompraDraftItem[],
   descuentosGenerales: readonly number[],
