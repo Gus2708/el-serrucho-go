@@ -140,24 +140,55 @@ async function boundedBody(request: Request): Promise<string | null> {
   return new TextDecoder().decode(bytes);
 }
 
-function buildDraft(invoice: StoredInvoice, revision: StoredRevision, extraction: FacturaExtraccionPayload, contenido: RevisionContenido): DraftPayload | null {
+type DraftResult = { readonly payload: DraftPayload } | { readonly problem: string };
+type ReviewedLine = ReturnType<typeof resolverFactura>['lineas'][number];
+
+const MAX_LISTED = 6;
+
+/** How the user can find the line on screen: sheet, printed code and description. */
+function lineLabel(line: ReviewedLine | undefined): string {
+  if (!line) return 'Un renglón';
+  const sheet = line.hoja ? `Hoja ${line.hoja} · ` : '';
+  const code = line.campos.codigoProveedor.valor ? `Cód. ${line.campos.codigoProveedor.valor} ` : '';
+  return `${sheet}${code}${line.campos.descripcion.valor ?? 'Sin descripción'}`;
+}
+
+function bulletList(entries: readonly string[]): string {
+  const rest = entries.length - MAX_LISTED;
+  const shown = entries.slice(0, MAX_LISTED).map(entry => `• ${entry}`);
+  return (rest > 0 ? [...shown, `• y ${rest} más`] : shown).join('\n');
+}
+
+function buildDraft(invoice: StoredInvoice, revision: StoredRevision, extraction: FacturaExtraccionPayload, contenido: RevisionContenido): DraftResult {
   const calculation = calcularRevision({ extraccion: extraction, contenido });
-  if (!calculation.sinBloqueos) return null;
+  if (!calculation.sinBloqueos) {
+    return { problem: 'La revisión todavía tiene datos pendientes. Vuelve a Productos, completa los renglones marcados y confirma otra vez.' };
+  }
 
   const effective = resolverFactura(extraction, contenido);
   const bySku = new Map<string, DraftItem>();
-  const bySkuCost = new Map<string, string>();
-  const bySkuPrice = new Map<string, string>();
+  const variants = new Map<string, Map<string, string[]>>();
+  const problems: string[] = [];
   for (const line of calculation.lineas) {
     const reviewedLine = contenido.lineas.find(row => row.lineaId === line.lineaId);
     const effectiveLine = effective.lineas.find(row => row.lineaId === line.lineaId);
+    const label = lineLabel(effectiveLine);
     const isNew = line.decisionAsociacion.tipo === 'producto_nuevo';
     const capturedCode = reviewedLine?.codigoBarras.codigoEscaneado;
-    if (isNew && (!capturedCode || !/^[A-Za-z0-9._/-]{1,80}$/.test(capturedCode))) return null;
+    if (isNew && (!capturedCode || !/^[A-Za-z0-9._/-]{1,80}$/.test(capturedCode))) {
+      problems.push(`${label}: es nuevo y le falta un código de barras válido. Escanéalo o apártalo.`);
+      continue;
+    }
     const sku = isNew ? capturedCode : line.decisionAsociacion.codigoInterno;
     const reference = isNew ? effectiveLine?.campos.codigoProveedor.valor ?? null : null;
-    if (reference !== null && (reference.length > 100 || reference !== reference.trim())) return null;
-    if (!sku || line.cantidadStock === null || line.costoNetoUnitarioStock === null || line.descripcion === null || line.descripcion.trim() === '') return null;
+    if (reference !== null && (reference.length > 100 || reference !== reference.trim())) {
+      problems.push(`${label}: corrige el código impreso (sin espacios al inicio o al final, máximo 100 caracteres).`);
+      continue;
+    }
+    if (!sku || line.cantidadStock === null || line.costoNetoUnitarioStock === null || line.descripcion === null || line.descripcion.trim() === '') {
+      problems.push(`${label}: falta el producto, la cantidad, el costo o la descripción.`);
+      continue;
+    }
     const resolvedPrice = resolverPrecioVenta({
       tipoDocumento: contenido.cabecera.tipoDocumento ?? null,
       costoNetoUnitario: line.costoNetoUnitarioStock,
@@ -168,56 +199,73 @@ function buildDraft(invoice: StoredInvoice, revision: StoredRevision, extraction
           : null)
         : null,
     });
-    if (!resolvedPrice) return null;
+    if (!resolvedPrice) {
+      problems.push(`${label}: falta el precio de venta.`);
+      continue;
+    }
     const parsedQuantity = parseDecimal(line.cantidadStock);
     const parsedCost = parseDecimal(line.costoNetoUnitarioStock);
     const parsedPrice = parseDecimal(resolvedPrice.valor);
-    if (!parsedQuantity || parsedQuantity.neg || isZeroDecimal(parsedQuantity) || !parsedCost || parsedCost.neg || isZeroDecimal(parsedCost) || !parsedPrice || parsedPrice.neg || isZeroDecimal(parsedPrice)) return null;
+    if (!parsedQuantity || parsedQuantity.neg || isZeroDecimal(parsedQuantity) || !parsedCost || parsedCost.neg || isZeroDecimal(parsedCost) || !parsedPrice || parsedPrice.neg || isZeroDecimal(parsedPrice)) {
+      problems.push(`${label}: la cantidad, el costo y el precio de venta deben ser mayores que cero.`);
+      continue;
+    }
+
+    const item: DraftItem = {
+      codigo_producto: sku,
+      descripcion: line.descripcion,
+      cantidad: toDecimalString(parsedQuantity),
+      costo: toDecimalString(parsedCost),
+      precio: toDecimalString(parsedPrice),
+      referencia: reference,
+      es_nuevo: isNew,
+    };
+    // Lines of one product can only be added together when everything but the quantity matches.
+    const variant = JSON.stringify([item.es_nuevo, item.referencia, item.descripcion, item.costo, item.precio]);
+    const known = variants.get(sku) ?? new Map<string, string[]>();
+    variants.set(sku, known);
+    known.set(variant, [...(known.get(variant) ?? []), `${label} (costo $${item.costo}, venta $${item.precio})`]);
 
     const current = bySku.get(sku);
     if (!current) {
-      bySku.set(sku, {
-        codigo_producto: sku,
-        descripcion: line.descripcion,
-        cantidad: toDecimalString(parsedQuantity),
-        costo: toDecimalString(parsedCost),
-        precio: toDecimalString(parsedPrice),
-        referencia: reference,
-        es_nuevo: isNew,
-      });
-      bySkuCost.set(sku, toDecimalString(parsedCost));
-      bySkuPrice.set(sku, toDecimalString(parsedPrice));
+      bySku.set(sku, item);
       continue;
     }
-    if (current.es_nuevo !== isNew || current.referencia !== reference || current.descripcion !== line.descripcion || bySkuCost.get(sku) !== toDecimalString(parsedCost) || bySkuPrice.get(sku) !== toDecimalString(parsedPrice)) return null;
     const priorQuantity = parseDecimal(current.cantidad);
-    if (!priorQuantity) return null;
-    const totalQuantity = addDecimal(priorQuantity, parsedQuantity);
-    bySku.set(sku, { ...current, cantidad: toDecimalString(totalQuantity) });
+    if (priorQuantity) bySku.set(sku, { ...current, cantidad: toDecimalString(addDecimal(priorQuantity, parsedQuantity)) });
   }
 
-  if (bySku.size === 0) return null;
+  const conflicts = [...variants]
+    .filter(([, known]) => known.size > 1)
+    .map(([sku, known]) => `Hay renglones distintos asignados al mismo producto (${sku}):\n${bulletList([...known.values()].flat())}\nDeja en ese producto solo los que correspondan y cambia los demás. Si de verdad es el mismo, iguala descripción, costo y precio de venta.`);
+  const blocks = problems.length > 0 ? [...conflicts, bulletList(problems)] : conflicts;
+  if (blocks.length > 0) return { problem: blocks.join('\n\n') };
+
+  if (bySku.size === 0) return { problem: 'No queda ningún producto para crear la compra: todos los renglones están quitados o apartados.' };
   const header = effective.campos;
   const providerName = header.proveedorNombre.valor ?? null;
   const documentNumber = header.numeroDocumento.valor ?? null;
   return {
-    header: {
-      proveedor_codigo: invoice.proveedor_codigo,
-      proveedor_nombre: providerName,
-      numero_documento: documentNumber,
-      nota: null,
-      titulo: documentNumber ? `Factura ${documentNumber}` : `Factura ${invoice.id}`,
+    payload: {
+      header: {
+        proveedor_codigo: invoice.proveedor_codigo,
+        proveedor_nombre: providerName,
+        numero_documento: documentNumber,
+        nota: null,
+        titulo: documentNumber ? `Factura ${documentNumber}` : `Factura ${invoice.id}`,
+      },
+      items: [...bySku.values()],
     },
-    items: [...bySku.values()],
   };
 }
 
-/** Draft-time collision check only; execution must recheck identity before creating products. */
-async function newCodesAvailable(payload: DraftPayload, supabaseUrl: string, userJwt: string, anonKey: string, fetchFn: typeof fetch): Promise<boolean> {
+/** Draft-time collision check only; execution must recheck identity before creating products. Returns the problem, or null. */
+async function newCodesProblem(payload: DraftPayload, supabaseUrl: string, userJwt: string, anonKey: string, fetchFn: typeof fetch): Promise<string | null> {
   const newItems = payload.items.filter(item => item.es_nuevo);
-  if (newItems.length > 200) return false;
+  if (newItems.length > 200) return 'Hay más de 200 productos nuevos. Divide la compra en dos.';
   const deadline = AbortSignal.timeout(15000);
   for (const item of newItems) {
+    const unverified = `No se pudo comprobar en el inventario el código nuevo ${item.codigo_producto} (${item.descripcion}). Inténtalo otra vez.`;
     for (const field of ['codigo_interno', 'codigo_barras', 'referencia']) {
       const query = new URLSearchParams({ select: 'codigo_interno', [field]: `eq.${item.codigo_producto}`, limit: '1' });
       try {
@@ -225,15 +273,19 @@ async function newCodesAvailable(payload: DraftPayload, supabaseUrl: string, use
           headers: { Authorization: `Bearer ${userJwt}`, apikey: anonKey, Prefer: 'count=exact' },
           signal: deadline,
         });
-        if (response.status !== 200 || response.headers.get('content-range') !== '*/0') return false;
+        if (response.status !== 200) return unverified;
         const rows: unknown = await response.json();
-        if (!Array.isArray(rows) || rows.length !== 0) return false;
+        if (!Array.isArray(rows)) return unverified;
+        if (rows.length > 0) {
+          return `El código ${item.codigo_producto} (${item.descripcion}) ya existe en el inventario. Elige ese producto en lugar de crearlo como nuevo.`;
+        }
+        if (response.headers.get('content-range') !== '*/0') return unverified;
       } catch {
-        return false;
+        return unverified;
       }
     }
   }
-  return true;
+  return null;
 }
 
 /**
@@ -340,12 +392,12 @@ export async function handleFacturaMaterializationRequest(request: Request, deps
   if (!parsedExtraction.ok) return errorResponse('fuente_inconsistente', 'La extracción almacenada no es válida', 422);
   const validated = validarContenidoRevision(latest.contenido, parsedExtraction.data);
   if (!validated.ok) return errorResponse('fuente_inconsistente', 'La revisión almacenada no es válida', 422);
-  const payload = buildDraft(invoice, latest, parsedExtraction.data, validated.contenido);
-  if (!payload) return errorResponse('revision_bloqueada', 'La revisión no puede representarse como compra sin cambiar líneas, costos o decisiones', 409);
+  const draft = buildDraft(invoice, latest, parsedExtraction.data, validated.contenido);
+  if ('problem' in draft) return errorResponse('revision_bloqueada', draft.problem, 409);
+  const { payload } = draft;
 
-  if (!await newCodesAvailable(payload, supabaseUrl, userJwt, anonKey, fetchFn)) {
-    return errorResponse('codigo_nuevo_no_verificado', 'No se pudo verificar un c?digo nuevo sin coincidencias en el cat?logo', 409);
-  }
+  const codesProblem = await newCodesProblem(payload, supabaseUrl, userJwt, anonKey, fetchFn);
+  if (codesProblem) return errorResponse('codigo_nuevo_no_verificado', codesProblem, 409);
 
   const catalogPayload = await withCatalogTexts(payload, supabaseUrl, userJwt, anonKey, fetchFn);
   if (!catalogPayload) return errorResponse('error_servidor', 'No se pudo leer el directorio de proveedores o el catálogo', 500);

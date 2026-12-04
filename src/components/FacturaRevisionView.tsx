@@ -7,6 +7,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { useDeviceSize } from '../hooks/useDeviceSize';
 import { newUuid } from '../lib/facturaDocumentoPicker';
 import type { ExtraccionRow, FacturaRevisionRepository } from '../lib/facturaRevisionRepository';
+import { mensajeErrorMaterializacion } from '../lib/facturaMaterializacionError';
 import type { AsociacionRevision, Bloqueo, CodigoBloqueo, CorreccionesLinea, DecisionCabecera, FacturaEfectiva, RevisionContenido } from '../lib/facturaRevision';
 import type { Producto } from '../lib/producto';
 import {
@@ -721,7 +722,7 @@ export default function FacturaRevisionView(props: FacturaRevisionViewProps): Re
       await reanudarBorradorCompra(data.compraId);
       notify('Borrador de compra listo', 'La compra vinculada quedó editable. Revísala y emítela desde Compra.');
     } catch (error) {
-      notify('No se pudo preparar la compra', error instanceof Error ? error.message : 'Error desconocido.');
+      notify('No se pudo preparar la compra', await mensajeErrorMaterializacion(error));
     } finally {
       setMaterializando(false);
     }

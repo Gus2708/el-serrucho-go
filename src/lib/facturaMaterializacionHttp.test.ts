@@ -251,3 +251,58 @@ it('falls back to the invoice texts so an older stage of the same revision can b
   const stages = result.calls.filter(call => call.url.endsWith('/registrar_stage_compra_factura'));
   expect(stages.map(call => JSON.parse(String(call.init.body)).p_payload.header.proveedor_nombre)).toEqual(['SUPPLIER C.A', 'Supplier']);
 });
+
+describe('blocked reviews say what to fix', () => {
+  async function message(options: Parameters<typeof run>[0]) {
+    const result = await run(options);
+    expect(result.response.status).toBe(409);
+    return (await result.response.json()).error.message as string;
+  }
+
+  function twoLinesOneProduct(data: ReturnType<typeof fixture>, costs: readonly [string, string]) {
+    const [line] = data.extraction.lineas;
+    data.extraction = {
+      ...data.extraction,
+      lineas: [
+        { ...line, numeroLinea: 1, pagina: 1, codigoProveedor: '11-257', descripcion: 'PANEL CUAD 9W', precioUnitario: costs[0] },
+        { ...line, numeroLinea: 2, pagina: 2, codigoProveedor: '11-285', descripcion: 'PANEL RED 9W', precioUnitario: costs[1] },
+      ],
+      metadatos: { ...data.extraction.metadatos, totalPaginas: 2, paginasProcesadas: [1, 2] },
+    };
+    const [reviewed] = data.content.lineas;
+    data.content = {
+      ...data.content,
+      lineas: [1, 2].map(n => ({
+        ...reviewed,
+        lineaId: `a3000000-0000-4000-8000-00000000000${n}`,
+        origen: { numeroLinea: n },
+        asociacion: { tipo: 'confirmado', codigoInterno: 'SKU-9W', evidencia: 'manual', motivo: 'Catalog selection' },
+      })),
+    };
+  }
+
+  it('lists every line that shares a product with a different cost', async () => {
+    const text = await message({ mutate: data => twoLinesOneProduct(data, ['2.80', '2.673']) });
+
+    expect(text).toMatch(/mismo producto/);
+    expect(text).toContain('SKU-9W');
+    expect(text).toContain('Hoja 1 · Cód. 11-257 PANEL CUAD 9W (costo $2.8, venta $12)');
+    expect(text).toContain('Hoja 2 · Cód. 11-285 PANEL RED 9W (costo $2.673, venta $12)');
+  });
+
+  it('names the new code that already exists in the inventory', async () => {
+    const text = await message({ catalog: [{ codigo_interno: 'EXISTING' }] });
+
+    expect(text).toContain('0001234567890');
+    expect(text).toMatch(/ya existe/);
+  });
+
+  it('names the new product that still has no barcode', async () => {
+    const text = await message({ mutate: data => {
+      data.content = { ...data.content, lineas: data.content.lineas.map(line => ({ ...line, codigoBarras: { usarCodigoFactura: false } })) };
+    } });
+
+    expect(text).toContain('Cód. 00-INV-A New pliers');
+    expect(text).toMatch(/código de barras/);
+  });
+});
