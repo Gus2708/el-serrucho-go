@@ -166,6 +166,26 @@ export async function apartarEnBorrador({ userId, titulo, proveedorNombre, numer
   return compraId;
 }
 
+/**
+ * Existing products show and send their saved catalog description, never the text read from an invoice photo.
+ * Only new products keep the draft's description. If the catalog cannot be read the draft still opens as stored:
+ * Hybrid looks existing products up by code and never rewrites their description.
+ */
+export async function conDescripcionDeCatalogo(items: CompraDraftItem[]): Promise<CompraDraftItem[]> {
+  const codigos = [...new Set(items.filter(item => !item.es_nuevo).map(item => item.codigo_producto))];
+  if (codigos.length === 0) return items;
+  const { data, error } = await supabase.from('productos').select('codigo_interno, descripcion').in('codigo_interno', codigos);
+  if (error || !data) {
+    console.warn('[useBorradores] catalog descriptions unavailable:', error?.message);
+    return items;
+  }
+  const catalogo = new Map(data.map(row => [row.codigo_interno as string, row.descripcion as string | null]));
+  return items.map(item => {
+    const guardada = item.es_nuevo ? null : catalogo.get(item.codigo_producto);
+    return guardada ? { ...item, descripcion: guardada } : item;
+  });
+}
+
 /** Carga el borrador en el armador de compras y lo deja listo para continuar. */
 export async function reanudarBorradorCompra(id: number): Promise<void> {
   const baseCols = 'id, titulo, proveedor_codigo, proveedor_nombre, nota, numero_documento, status';
@@ -201,7 +221,7 @@ export async function reanudarBorradorCompra(id: number): Promise<void> {
   // Reloading an emitted purchase into the builder would let it be registered twice.
   if (data.status === 'emitido') throw new Error('Esta compra ya fue emitida. Revísala en Historial.');
 
-  const items = await fetchCompraItemsForEdit(id);
+  const items = await conDescripcionDeCatalogo(await fetchCompraItemsForEdit(id));
   const { data: binding, error: bindingError } = await supabase
     .from('facturas_proveedores_compras')
     .select('factura_id')
