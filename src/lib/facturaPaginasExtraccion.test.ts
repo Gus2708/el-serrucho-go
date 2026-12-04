@@ -1,6 +1,7 @@
 import { buildPdfFromJpegs } from './facturaPdfBuilder';
 import type { FacturaExtraccionPayload } from './facturaExtractionContract';
 import { extraerPaginasJpeg, unirExtracciones } from './facturaPaginasExtraccion';
+import { crearRevisionDesdeExtraccion, resolverFactura } from './facturaRevision';
 
 /** Smallest byte sequence the PDF builder accepts as a JPEG: SOI, SOF0 with size, EOI. */
 function jpeg(marca: number): Uint8Array {
@@ -66,6 +67,28 @@ describe('extraerPaginasJpeg', () => {
     if (!built.ok) throw new Error(built.error);
 
     expect(extraerPaginasJpeg(built.bytes.slice(0, built.bytes.length / 2))).toBeNull();
+  });
+});
+
+describe('sheet number in the review', () => {
+  function hojas(extraccion: FacturaExtraccionPayload): (number | null | undefined)[] {
+    let ids = 0;
+    const revision = crearRevisionDesdeExtraccion(extraccion, 'e1', () => `a3000000-0000-4000-8000-${String((ids += 1)).padStart(12, '0')}`);
+    if (!revision.ok) throw new Error('fixture');
+    return resolverFactura(extraccion, revision.contenido).lineas.map(linea => linea.hoja);
+  }
+
+  it('says which sheet each line came from', () => {
+    const unida = unirExtracciones([
+      parte({ numero: 'N-1', total: '1', lineas: ['A'] }),
+      parte({ numero: 'N-2', total: '1', lineas: ['B'] }),
+    ]);
+
+    expect(hojas(unida)).toEqual([1, 2]);
+  });
+
+  it('says nothing for a single sheet', () => {
+    expect(hojas(parte({ numero: 'N-1', total: '1', lineas: ['A'] }))).toEqual([null]);
   });
 });
 

@@ -105,6 +105,16 @@ function draw(p: FacturaRevisionLineaProps) {
   return render(<ThemeProvider><FacturaRevisionLinea {...p} /></ThemeProvider>);
 }
 
+it('shows the sheet a line came from only when there are several', () => {
+  const base = props(undefined, { modo: 'completo' });
+  const vista = draw({ ...base, efectiva: { ...base.efectiva, hoja: 3 } });
+  expect(screen.getByText('Hoja 3')).toBeTruthy();
+
+  vista.unmount();
+  draw(base);
+  expect(screen.queryByText(/^Hoja /)).toBeNull();
+});
+
 /** Visible strings of a subtree in document order. */
 function textos(testID: string): string[] {
   return within(screen.getByTestId(testID)).queryAllByText(/./).map(el => [el.props.children].flat().join(''));

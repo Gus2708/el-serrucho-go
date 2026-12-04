@@ -658,6 +658,8 @@ export interface ValorEfectivo<T> {
 
 export interface LineaEfectiva {
   readonly lineaId: string;
+  /** Sheet the line was read from; null when the document has a single sheet. */
+  readonly hoja?: number | null;
   readonly numeroLinea: number | null;
   readonly campos: Readonly<Record<LineaCampoEscalar, ValorEfectivo<string | null>>>;
   readonly descuentos: ValorEfectivo<readonly ExtraidoDescuento[]>;
@@ -685,6 +687,7 @@ export function resolverFactura(extraccion: FacturaExtraccionPayload | null, con
   for (const campo of CABECERA_ESCALARES) {
     campos[campo] = efectivo(contenido.cabecera.correcciones[campo], extraccion ? extraccion.cabecera[campo] : null);
   }
+  const variasHojas = (extraccion?.metadatos.totalPaginas ?? 1) > 1;
   const lineas = contenido.lineas.filter(linea => !linea.excluido).map((linea): LineaEfectiva => {
     const origen = lineaOrigen(extraccion, linea);
     const camposLinea = {} as Record<LineaCampoEscalar, ValorEfectivo<string | null>>;
@@ -692,6 +695,7 @@ export function resolverFactura(extraccion: FacturaExtraccionPayload | null, con
     return {
       lineaId: linea.lineaId,
       numeroLinea: linea.origen?.numeroLinea ?? null,
+      hoja: variasHojas ? origen?.pagina ?? null : null,
       campos: camposLinea,
       descuentos: efectivo<readonly ExtraidoDescuento[]>(linea.correcciones.descuentos, origen ? origen.descuentos : []),
       factorConversion: linea.factorConversion,

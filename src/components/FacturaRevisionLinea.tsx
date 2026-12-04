@@ -870,6 +870,7 @@ function textoCatalogoAnterior(producto: Producto | null): string | null {
             {modo === 'completo' && abierta ? null : <Texto small tone="muted">·</Texto>}
             <Texto small tone="muted">Cód.</Texto>
             <Texto small testID={`${id}-codigo`}>{codigo ?? ''}</Texto>
+            {efectiva.hoja ? <Texto small tone="muted">{`Hoja ${efectiva.hoja}`}</Texto> : null}
           </View>
           {pendiente ? null : <Texto testID={`${id}-decision`} small tone="text">{decisionTexto(efectiva)}</Texto>}
           <EstadoChip testID={`${id}-estado`} estado={estado} />
