@@ -3,7 +3,7 @@
 // Strategy: Offline-First App Shell + Network-First Data
 // ═══════════════════════════════════════════════════════════════════════════════
 
-const CACHE_VERSION = 'v5';
+const CACHE_VERSION = 'v6';
 const STATIC_CACHE  = `serrucho-static-${CACHE_VERSION}`;
 const DATA_CACHE    = `serrucho-data-${CACHE_VERSION}`;
 const FONT_CACHE    = `serrucho-fonts-${CACHE_VERSION}`;
@@ -15,7 +15,7 @@ const PRECACHE_ASSETS = [
   '/manifest.webmanifest',
   '/elserruchogo512x512.png',
   '/apple-touch-icon.png',
-  '/zxing_reader.wasm',
+
 ];
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
@@ -165,27 +165,49 @@ self.addEventListener('fetch', (event) => {
   // Always try fresh HTML first (to pick up new deploys), but serve cached
   // if offline. The SPA entry '/' is our universal fallback.
   if (isNavigationRequest(event.request)) {
-    event.respondWith(
-      fetch(event.request)
-        .then((response) => {
-          if (response && response.status === 200) {
-            const clone = response.clone();
-            caches.open(STATIC_CACHE).then((cache) => {
-              cache.put(event.request, clone);
-              // Also update the '/' cache so the root SPA entry stays fresh
-              if (url.pathname !== '/') {
-                cache.put(new Request('/'), clone.clone());
-              }
-            });
+    const networkPromise = fetch(event.request).then((response) => {
+      if (response && response.status === 200) {
+        const clone = response.clone();
+        caches.open(STATIC_CACHE).then((cache) => {
+          cache.put(event.request, clone);
+          if (url.pathname !== '/') {
+            cache.put(new Request('/'), clone.clone());
           }
-          return response;
-        })
-        .catch(() => {
-          // Offline → serve exact cached page or fallback to '/'
-          return caches.match(event.request).then((cached) => {
-            return cached || caches.match('/');
+        });
+      }
+      return response;
+    });
+
+    event.waitUntil(networkPromise.catch(() => {}));
+
+    event.respondWith(
+      new Promise((resolve) => {
+        let settled = false;
+        const finish = (resp) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          resolve(resp);
+        };
+
+        const timer = setTimeout(() => {
+          caches.match(event.request).then((cached) => {
+            if (cached) return finish(cached);
+            caches.match('/').then((root) => {
+              if (root) finish(root);
+            });
           });
-        })
+        }, 1200);
+
+        networkPromise
+          .then(finish)
+          .catch(() => {
+            caches.match(event.request).then((cached) => {
+              if (cached) return finish(cached);
+              return caches.match('/').then(finish);
+            });
+          });
+      })
     );
     return;
   }

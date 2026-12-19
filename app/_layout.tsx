@@ -475,9 +475,14 @@ function RootLayout() {
   useSessionEnforcer(activeSession);
 
   // La app está lista si:
-  // 1. Auth está listo Y las fuentes están listas.
-  // 2. O si el failsafe se activó (evita muerte por splash).
-  const isAppReady = !!failsafeActive || (!!authReady && (!!fontsLoaded || !!fontError));
+  // 1. En web/PWA no bloqueamos el primer render esperando fuentes TTF (hacen swap al llegar).
+  // 2. En nativo esperamos auth + fuentes locales embebidas.
+  // 3. O si el failsafe se activó (evita muerte por splash).
+  const isAppReady =
+    !!failsafeActive ||
+    (Platform.OS === 'web'
+      ? !!authReady
+      : (!!authReady && (!!fontsLoaded || !!fontError)));
 
   useEffect(() => {
     if (!isAppReady) {
