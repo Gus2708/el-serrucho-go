@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { isDemoActive } from '../demo/useDemoStore';
 import { demoTasa } from '../demo/demoData';
@@ -24,6 +24,7 @@ export function useTazas() {
     queryKey: ['tazas-actual'],
     queryFn:  fetchTazaActual,
     staleTime:        30 * 60_000,   // 30 min — Realtime se encarga de invalidar si cambia
+    placeholderData:  keepPreviousData,
   });
 }
 

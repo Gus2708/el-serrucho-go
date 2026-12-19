@@ -193,7 +193,7 @@ export default function Index() {
   const { data: daily30 = [], isLoading: loadingDaily30 } = useProfitDaily(30, period === 'mes');
   const { data: hourlyHoy   = [], isLoading: loadingHourlyHoy  } = useProfitHourly(todayStr, period === 'dia');
   const { data: hourlyAyer  = [], isLoading: loadingHourlyAyer } = useProfitHourly(yesterdayStr, period === 'ayer');
-  const { data: userAuth, isLoading: loadingRole } = useUserRole();
+  const { data: userAuth } = useUserRole();
   const { data: pendingCount = 0 } = useAtencionesCount();
   const role = userAuth?.role ?? 'empleado';
   const profile = userAuth?.profile;
@@ -323,15 +323,6 @@ export default function Index() {
         return `${base} del mes`;
     }
   }, [period]);
-
-  if (loadingRole && !userAuth) {
-    return (
-      <View style={[styles.root, { backgroundColor: colors.bg, justifyContent: 'center', alignItems: 'center' }]}>
-        <ActivityIndicator size="large" color={colors.primary} />
-        <Text style={{ color: colors.textMuted, marginTop: 12, fontSize: scaleFont(12) }}>Cargando perfil...</Text>
-      </View>
-    );
-  }
 
   return (
     <SafeAreaView dataSet={NO_BOTTOM_INSET_ON_KEYBOARD} style={[styles.root, { backgroundColor: colors.bg }]} edges={['top']}>

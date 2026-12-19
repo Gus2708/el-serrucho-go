@@ -11,7 +11,7 @@ export function TasaCard() {
 
   if (isLoading) {
     return (
-      <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+      <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border, minHeight: 92, justifyContent: 'center' }]}>
         <ActivityIndicator size="small" color={colors.primary} />
       </View>
     );

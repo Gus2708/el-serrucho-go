@@ -3,7 +3,7 @@
 // Strategy: Offline-First App Shell + Network-First Data
 // ═══════════════════════════════════════════════════════════════════════════════
 
-const CACHE_VERSION = 'v6';
+const CACHE_VERSION = 'v7';
 const STATIC_CACHE  = `serrucho-static-${CACHE_VERSION}`;
 const DATA_CACHE    = `serrucho-data-${CACHE_VERSION}`;
 const FONT_CACHE    = `serrucho-fonts-${CACHE_VERSION}`;
@@ -165,49 +165,23 @@ self.addEventListener('fetch', (event) => {
   // Always try fresh HTML first (to pick up new deploys), but serve cached
   // if offline. The SPA entry '/' is our universal fallback.
   if (isNavigationRequest(event.request)) {
-    const networkPromise = fetch(event.request).then((response) => {
-      if (response && response.status === 200) {
-        const clone = response.clone();
-        caches.open(STATIC_CACHE).then((cache) => {
-          cache.put(event.request, clone);
-          if (url.pathname !== '/') {
-            cache.put(new Request('/'), clone.clone());
-          }
-        });
-      }
-      return response;
-    });
-
-    event.waitUntil(networkPromise.catch(() => {}));
-
     event.respondWith(
-      new Promise((resolve) => {
-        let settled = false;
-        const finish = (resp) => {
-          if (settled) return;
-          settled = true;
-          clearTimeout(timer);
-          resolve(resp);
-        };
-
-        const timer = setTimeout(() => {
-          caches.match(event.request).then((cached) => {
-            if (cached) return finish(cached);
-            caches.match('/').then((root) => {
-              if (root) finish(root);
+      fetch(event.request)
+        .then((response) => {
+          if (response && response.status === 200) {
+            const clone = response.clone();
+            caches.open(STATIC_CACHE).then((cache) => {
+              cache.put(event.request, clone);
+              if (url.pathname !== '/') {
+                cache.put(new Request('/'), clone.clone());
+              }
             });
-          });
-        }, 1200);
-
-        networkPromise
-          .then(finish)
-          .catch(() => {
-            caches.match(event.request).then((cached) => {
-              if (cached) return finish(cached);
-              return caches.match('/').then(finish);
-            });
-          });
-      })
+          }
+          return response;
+        })
+        .catch(() => {
+          return caches.match(event.request).then((cached) => cached || caches.match('/'));
+        })
     );
     return;
   }
