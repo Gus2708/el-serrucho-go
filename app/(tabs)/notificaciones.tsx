@@ -303,7 +303,11 @@ export default function Notificaciones() {
   }
 
   function formatPhone(phone: string): string {
-    return phone ? phone.replace('@c.us', '') : '';
+    return phone ? phone.replace(/@(c\.us|lid)$/i, '') : '';
+  }
+
+  function cleanPreviewText(text: string): string {
+    return text.replace(/\*([^*\n]+)\*/g, '$1').trim();
   }
 
   const isLoading = activeTab === 'atenciones' ? atencionesLoading
@@ -558,7 +562,7 @@ export default function Notificaciones() {
 
               <View style={styles.reasonBox}>
                 <Text style={[styles.reasonText, { color: colors.text }]} numberOfLines={3}>
-                  {item.motivo || 'Solicita atención humana en chat.'}
+                  {cleanPreviewText(item.motivo || 'Solicita atención humana en chat.')}
                 </Text>
               </View>
 

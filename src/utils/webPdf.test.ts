@@ -1,9 +1,16 @@
 import { htmlToPdfBlob, downloadOrSharePdfWeb, printWebPdf } from './webPdf.web';
+import { jsPDF as MockJsPDF } from 'jspdf';
+import mockHtml2CanvasDefault from 'html2canvas-pro';
 
 const mockAddPage = jest.fn();
 const mockAddImage = jest.fn();
 const mockOutput = jest.fn().mockReturnValue(new Blob(['pdf-bytes'], { type: 'application/pdf' }));
 const mockHtml2Canvas = jest.fn();
+
+const mockLoadPdfLibraries = async () => ({
+  jsPDF: MockJsPDF,
+  renderHtml2Canvas: mockHtml2CanvasDefault,
+});
 
 jest.mock('jspdf', () => {
   return {
@@ -311,7 +318,7 @@ describe('htmlToPdfBlob in simulated browser environment', () => {
   it('renders a single-page document without calling addPage', async () => {
     const { removeChildMock, mockIframe } = setupMockDom(850, 700);
 
-    const blob = await htmlToPdfBlob('<div class="ticket">Single Page</div>');
+    const blob = await htmlToPdfBlob('<div class="ticket">Single Page</div>', mockLoadPdfLibraries);
 
     expect(blob).toBeDefined();
     expect(mockAddImage).toHaveBeenCalledTimes(1);
@@ -323,7 +330,7 @@ describe('htmlToPdfBlob in simulated browser environment', () => {
     // Canvas height 3000px on 850px width -> total height ~2018 pt > 752 pt -> multiple pages
     const { removeChildMock, mockIframe } = setupMockDom(850, 3000);
 
-    const blob = await htmlToPdfBlob('<div class="ticket">Long Multi Page</div>');
+    const blob = await htmlToPdfBlob('<div class="ticket">Long Multi Page</div>', mockLoadPdfLibraries);
 
     expect(blob).toBeDefined();
     expect(mockAddPage).toHaveBeenCalled();
@@ -334,7 +341,7 @@ describe('htmlToPdfBlob in simulated browser environment', () => {
   it('continues rendering even if font loading promise rejects', async () => {
     setupMockDom(850, 500, true);
 
-    const blob = await htmlToPdfBlob('<div class="ticket">Font Failure</div>');
+    const blob = await htmlToPdfBlob('<div class="ticket">Font Failure</div>', mockLoadPdfLibraries);
 
     expect(blob).toBeDefined();
     expect(mockAddImage).toHaveBeenCalledTimes(1);

@@ -25,6 +25,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { spring, timing, pressScale } from '../theme/motion';
 import { PressableScale } from './PressableScale';
 import { usePedido } from '../hooks/usePedido';
+import { useDeviceSize } from '../hooks/useDeviceSize';
 import { useUserRole, canMakePedidos } from '../hooks/useUserRole';
 import PedidosView from './PedidosView';
 import PedidosHistorialView from './PedidosHistorialView';
@@ -44,6 +45,7 @@ const FAB_SIZE = 58;
 export function PedidoFab(): React.JSX.Element | null {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
+  const { isDesktop } = useDeviceSize();
   const reduced = useReducedMotion();
   const { data: userAuth } = useUserRole();
   const allowedToOrder = canMakePedidos(userAuth);
@@ -84,7 +86,9 @@ export function PedidoFab(): React.JSX.Element | null {
 
   const badgeStyle = useAnimatedStyle(() => ({ transform: [{ scale: badgePop.value }] }));
 
-  const bottom = (Platform.OS === 'web' ? 94 : insets.bottom + 94);
+  const bottom = Platform.OS === 'web'
+    ? (isDesktop ? 24 : 94)
+    : insets.bottom + 94;
 
   if (!allowedToOrder) return null;
 

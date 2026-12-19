@@ -26,6 +26,7 @@ jest.mock('../lib/crashLog', () => ({ initCrashLog: jest.fn(), logBreadcrumb: je
 jest.mock('../hooks/useSessionEnforcer', () => ({ useSessionEnforcer: jest.fn() }));
 jest.mock('../hooks/useUserRole', () => ({
   clearRoleCache: jest.fn(),
+  publishRoleSessionUserId: jest.fn(),
   useUserRole: () => ({
     data: { role: 'admin', profile: { id: 'uid-A', is_active: true } },
     isLoading: false,

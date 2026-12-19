@@ -40,7 +40,7 @@ export function Sidebar() {
     <View style={[styles.sidebar, { backgroundColor: colors.surface, borderRightColor: colors.border }]}>
       {/* Logo */}
       <View style={styles.logoWrap}>
-        <Image source={logo} style={styles.logo} contentFit="contain" />
+        <Image source={logo} style={styles.logo} contentFit="contain" accessibilityLabel="Logo El Serrucho GO" />
         <View style={styles.logoTexts}>
           <Text style={[styles.logoName, { color: colors.primary }]}>El Serrucho</Text>
           <Text style={[styles.logoSub,  { color: colors.textMuted }]}>to GO</Text>
@@ -89,6 +89,7 @@ export function Sidebar() {
           style={styles.item}
           activeScale={pressScale.row}
           onPress={() => router.navigate('/perfil')}
+          accessibilityRole="button"
           accessibilityLabel="Perfil"
         >
           <Feather name="user" size={18} color={colors.textMuted} />
@@ -117,7 +118,7 @@ const styles = StyleSheet.create({
   logo:      { width: 40, height: 40, borderRadius: 10 },
   logoTexts: { gap: 1 },
   logoName:  { fontSize: scaleFont(13), fontFamily: 'JetBrainsMono_700Bold', letterSpacing: -0.3 },
-  logoSub:   { fontSize: scaleFont(10), fontFamily: 'JetBrainsMono_400Regular' },
+  logoSub:   { fontSize: scaleFont(11), fontFamily: 'JetBrainsMono_400Regular' },
 
   nav: { flex: 1, gap: 2, paddingHorizontal: 8 },
 
@@ -125,6 +126,7 @@ const styles = StyleSheet.create({
     flexDirection:    'row',
     alignItems:       'center',
     gap:              10,
+    minHeight:        44,
     paddingVertical:  9,
     paddingHorizontal: 12,
     borderRadius:     10,
@@ -137,19 +139,19 @@ const styles = StyleSheet.create({
     fontFamily: 'JetBrainsMono_500Medium',
   },
   sidebarBadge: {
-    minWidth: 18,
-    height: 18,
-    borderRadius: 9,
+    minWidth: 20,
+    height: 20,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 4,
+    paddingHorizontal: 5,
     marginRight: 6,
   },
   sidebarBadgeText: {
     color: '#FFFFFF',
-    fontSize: scaleFont(9),
+    fontSize: scaleFont(11),
     fontFamily: 'JetBrainsMono_700Bold',
-    lineHeight: scaleFont(10),
+    lineHeight: scaleFont(13),
   },
   activeDot: {
     width:        5,

@@ -14,7 +14,14 @@ export default function TabLayout() {
   const tabs = (
     <Tabs
       tabBar={useWebSidebar ? () => null : (props) => <FloatingTabBar {...props} />}
-      screenOptions={{ headerShown: false }}
+      screenOptions={({ navigation }) => ({
+        headerShown: false,
+        freezeOnBlur: true,
+        sceneStyle:
+          Platform.OS === 'web' && !navigation.isFocused()
+            ? { display: 'none' }
+            : undefined,
+      })}
     >
       <Tabs.Screen name="index"      options={{ title: 'Inicio'     }} />
       <Tabs.Screen name="ventas"     options={{ title: 'Ventas'     }} />

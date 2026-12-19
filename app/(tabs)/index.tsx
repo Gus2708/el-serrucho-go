@@ -60,7 +60,7 @@ const PERIODS: { key: Period; label: string }[] = [
 function LogoMark() {
   return (
     <View style={styles.logoImgWrap}>
-      <Image source={logo} style={styles.logoImg} contentFit="contain" />
+      <Image source={logo} style={styles.logoImg} contentFit="contain" accessibilityLabel="Logo El Serrucho GO" />
     </View>
   );
 }
@@ -90,54 +90,56 @@ function PWAInstallBanner() {
   return (
     <View style={{
       marginHorizontal: 16,
-      marginTop: 12,
-      marginBottom: 4,
-      backgroundColor: '#1E1E1E',
-      borderWidth: 1,
-      borderColor: colors.primary || '#F5B200',
-      borderRadius: 16,
-      padding: 16,
-      position: 'relative',
-      shadowColor: '#000',
-      shadowOffset: { width: 0, height: 4 },
-      shadowOpacity: 0.3,
-      shadowRadius: 5,
-      elevation: 4,
+      marginTop: 4,
+      marginBottom: 8,
+      backgroundColor: colors.surface,
+      borderWidth: 0.5,
+      borderColor: colors.primary + '60',
+      borderRadius: 12,
+      paddingVertical: 10,
+      paddingHorizontal: 12,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
     }}>
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-        <View style={{ flex: 1, marginRight: 24 }}>
-          <Text style={{ color: '#FFFFFF', fontSize: scaleFont(14), fontFamily: 'JetBrainsMono_700Bold', marginBottom: 4 }}>
-            Instalar App
-          </Text>
-          <Text style={{ color: '#A0A0A0', fontSize: scaleFont(11), fontFamily: 'JetBrainsMono_400Regular', lineHeight: scaleFont(16) }}>
-            Accede más rápido y úsala sin conexión instalando la aplicación en tu pantalla de inicio.
-          </Text>
-        </View>
-        <Pressable
-          onPress={() => setDismissed(true)}
-          style={({ pressed }) => [{
-            padding: 4,
-            borderRadius: 6,
-            backgroundColor: '#262626',
-          }, pressed && { opacity: 0.7 }]}
-        >
-          <Feather name="x" size={14} color="#A0A0A0" />
-        </Pressable>
-      </View>
+      <Feather name="download" size={16} color={colors.primary} />
+      <Text
+        style={{ color: colors.text, fontSize: scaleFont(12), fontFamily: 'JetBrainsMono_500Medium', flex: 1 }}
+        numberOfLines={1}
+      >
+        Instala la app para acceso rápido
+      </Text>
       <Pressable
         onPress={() => install()}
+        hitSlop={6}
+        accessibilityRole="button"
+        accessibilityLabel="Instalar aplicación"
         style={({ pressed }) => [{
-          marginTop: 12,
-          backgroundColor: colors.primary || '#F5B200',
-          paddingVertical: 10,
+          backgroundColor: colors.primary,
+          paddingVertical: 7,
+          paddingHorizontal: 12,
           borderRadius: 8,
+          minHeight: 34,
           alignItems: 'center',
           justifyContent: 'center',
         }, pressed && { opacity: 0.85 }]}
       >
-        <Text style={{ color: '#0C0C0C', fontSize: scaleFont(12), fontFamily: 'JetBrainsMono_700Bold' }}>
-          INSTALAR AHORA
+        <Text style={{ color: colors.onPrimary, fontSize: scaleFont(11), fontFamily: 'JetBrainsMono_700Bold' }}>
+          INSTALAR
         </Text>
+      </Pressable>
+      <Pressable
+        onPress={() => setDismissed(true)}
+        hitSlop={8}
+        accessibilityRole="button"
+        accessibilityLabel="Cerrar aviso de instalación"
+        style={({ pressed }) => [{
+          padding: 6,
+          borderRadius: 6,
+          backgroundColor: colors.surfaceAlt,
+        }, pressed && { opacity: 0.7 }]}
+      >
+        <Feather name="x" size={14} color={colors.textMuted} />
       </Pressable>
     </View>
   );
@@ -345,70 +347,124 @@ export default function Index() {
           <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={colors.primary} />
         }
       >
-        {/* ── Logo strip ── */}
-        <View style={styles.logoStrip}>
-          <LogoMark />
-          <View style={styles.logoWords}>
-            <Text style={[styles.logoSub,  { color: colors.textMuted }]} numberOfLines={1} adjustsFontSizeToFit>Ferretería</Text>
-            <Text style={[styles.logoName, { color: colors.primary  }]} numberOfLines={1} adjustsFontSizeToFit>El Serrucho GO</Text>
-          </View>
-          
-          <View style={styles.headerActions}>
-            <PressableScale
-              style={[styles.iconBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
-              activeScale={pressScale.icon}
-              onPress={() => router.push('/pagos' as any)}
-            >
-              <Feather name="dollar-sign" size={18} color={colors.primary} />
-            </PressableScale>
-            <View style={styles.iconBtnContainer}>
-              <PressableScale
-                style={[
-                  styles.iconBtn,
-                  {
-                    backgroundColor: colors.surface,
-                    borderColor: pendingCount > 0 ? colors.primary + '50' : colors.border,
-                  },
-                ]}
-                activeScale={pressScale.icon}
-                onPress={() => router.push('/(tabs)/notificaciones' as any)}
-              >
-                <Feather
-                  name="bell"
-                  size={18}
-                  color={pendingCount > 0 ? colors.primary : colors.textMuted}
-                />
-              </PressableScale>
-              {pendingCount > 0 && (
-                <View style={[styles.badgeIndicator, { backgroundColor: colors.danger }]}>
-                  <Text style={styles.badgeIndicatorText}>{pendingCount}</Text>
-                </View>
-              )}
+        {/* ── Logo strip (solo mobile/demo; en desktop el Sidebar ya muestra marca y Perfil) ── */}
+        {!isDesktop && (
+          <View style={styles.logoStrip}>
+            <LogoMark />
+            <View style={styles.logoWords}>
+              <Text style={[styles.logoSub,  { color: colors.textMuted }]} numberOfLines={1} adjustsFontSizeToFit>Ferretería</Text>
+              <Text style={[styles.logoName, { color: colors.primary  }]} numberOfLines={1} minimumFontScale={0.75} adjustsFontSizeToFit>El Serrucho</Text>
             </View>
 
-            <PressableScale
-              style={[styles.iconBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
-              activeScale={pressScale.icon}
-              onPress={() => router.push('/perfil')}
-            >
-              <Feather name="user" size={18} color={colors.textMuted} />
-            </PressableScale>
+            <View style={styles.headerActions}>
+              <PressableScale
+                style={[styles.iconBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
+                activeScale={pressScale.icon}
+                hitSlop={4}
+                accessibilityRole="button"
+                accessibilityLabel="Pagos Zelle"
+                onPress={() => router.push('/pagos' as any)}
+              >
+                <Feather name="dollar-sign" size={18} color={colors.primary} />
+              </PressableScale>
+              <View style={styles.iconBtnContainer}>
+                <PressableScale
+                  style={[
+                    styles.iconBtn,
+                    {
+                      backgroundColor: colors.surface,
+                      borderColor: pendingCount > 0 ? colors.primary + '50' : colors.border,
+                    },
+                  ]}
+                  activeScale={pressScale.icon}
+                  hitSlop={4}
+                  accessibilityRole="button"
+                  accessibilityLabel={pendingCount > 0 ? `Notificaciones (${pendingCount} pendientes)` : 'Notificaciones'}
+                  onPress={() => router.push('/(tabs)/notificaciones' as any)}
+                >
+                  <Feather
+                    name="bell"
+                    size={18}
+                    color={pendingCount > 0 ? colors.primary : colors.textMuted}
+                  />
+                </PressableScale>
+                {pendingCount > 0 && (
+                  <View style={[styles.badgeIndicator, { backgroundColor: colors.danger }]}>
+                    <Text style={styles.badgeIndicatorText}>{pendingCount}</Text>
+                  </View>
+                )}
+              </View>
+
+              <PressableScale
+                style={[styles.iconBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
+                activeScale={pressScale.icon}
+                hitSlop={4}
+                accessibilityRole="button"
+                accessibilityLabel="Perfil"
+                onPress={() => router.push('/perfil')}
+              >
+                <Feather name="user" size={18} color={colors.textMuted} />
+              </PressableScale>
+            </View>
           </View>
-        </View>
+        )}
 
         {/* ── Greeting ── */}
         <View style={styles.greeting}>
           <Text style={[styles.greetSub,   { color: colors.textMuted }]}>
             {getGreeting()}{userName ? `, ${userName}` : ''}
           </Text>
-          <View style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: 8 }}>
-            <Text style={[styles.greetTitle, { color: colors.text, flex: 1 }]} numberOfLines={1} adjustsFontSizeToFit>
-              Estadísticas:
-            </Text>
-            {sessionUser?.email && (
-              <Text style={{ fontSize: scaleFont(9), color: colors.textMuted, opacity: 0.85, marginBottom: 5 }}>
-                {sessionUser.email}
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.greetTitle, { color: colors.text }]} numberOfLines={1} adjustsFontSizeToFit>
+                Estadísticas:
               </Text>
+              {sessionUser?.email && (
+                <Text style={{ fontSize: scaleFont(11), color: colors.textMuted, opacity: 0.9, marginTop: 2 }}>
+                  {sessionUser.email}
+                </Text>
+              )}
+            </View>
+            {isDesktop && (
+              <View style={styles.headerActions}>
+                <PressableScale
+                  style={[styles.iconBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
+                  activeScale={pressScale.icon}
+                  hitSlop={4}
+                  accessibilityRole="button"
+                  accessibilityLabel="Pagos Zelle"
+                  onPress={() => router.push('/pagos' as any)}
+                >
+                  <Feather name="dollar-sign" size={18} color={colors.primary} />
+                </PressableScale>
+                <View style={styles.iconBtnContainer}>
+                  <PressableScale
+                    style={[
+                      styles.iconBtn,
+                      {
+                        backgroundColor: colors.surface,
+                        borderColor: pendingCount > 0 ? colors.primary + '50' : colors.border,
+                      },
+                    ]}
+                    activeScale={pressScale.icon}
+                    hitSlop={4}
+                    accessibilityRole="button"
+                    accessibilityLabel={pendingCount > 0 ? `Notificaciones (${pendingCount} pendientes)` : 'Notificaciones'}
+                    onPress={() => router.push('/(tabs)/notificaciones' as any)}
+                  >
+                    <Feather
+                      name="bell"
+                      size={18}
+                      color={pendingCount > 0 ? colors.primary : colors.textMuted}
+                    />
+                  </PressableScale>
+                  {pendingCount > 0 && (
+                    <View style={[styles.badgeIndicator, { backgroundColor: colors.danger }]}>
+                      <Text style={styles.badgeIndicatorText}>{pendingCount}</Text>
+                    </View>
+                  )}
+                </View>
+              </View>
             )}
           </View>
         </View>
@@ -435,6 +491,8 @@ export default function Index() {
                     borderColor:     active ? colors.primary    : colors.border,
                   },
                 ]}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
                 onPress={() => setPeriod(p.key)}
               >
                 <Text
@@ -714,18 +772,18 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: -4,
     right: -4,
-    minWidth: 16,
-    height: 16,
-    borderRadius: 8,
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 4,
   },
   badgeIndicatorText: {
     color: '#FFFFFF',
-    fontSize: scaleFont(9),
+    fontSize: scaleFont(11),
     fontFamily: 'JetBrainsMono_700Bold',
-    lineHeight: scaleFont(10),
+    lineHeight: scaleFont(13),
   },
 
   greeting: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 10 },
@@ -745,6 +803,8 @@ const styles = StyleSheet.create({
   periodBtn: {
     flex:              1,
     alignItems:        'center',
+    justifyContent:    'center',
+    minHeight:         44,
     paddingVertical:   8,
     borderRadius:      12,
     borderWidth:       0.5,
@@ -753,6 +813,7 @@ const styles = StyleSheet.create({
   periodBtnDesktop: {
     alignItems:        'center',
     justifyContent:    'center',
+    minHeight:         44,
     paddingVertical:   9,
     paddingHorizontal: 22,
     borderRadius:      10,

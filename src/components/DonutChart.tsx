@@ -91,7 +91,7 @@ const styles = StyleSheet.create({
     fontFamily: 'JetBrainsMono_700Bold',
   },
   centerLabel: {
-    fontSize: scaleFont(10),
+    fontSize: scaleFont(11),
     fontFamily: 'JetBrainsMono_400Regular',
   },
   legend: {

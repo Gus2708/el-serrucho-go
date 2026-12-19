@@ -101,7 +101,7 @@ export default function Ordenes() {
           {isPrivileged && <TabBtn label="Compras" active={tab === 'compras'} onPress={() => setTab('compras')} />}
           <TabBtn label="Directorio" active={tab === 'directorio'} onPress={() => setTab('directorio')} />
           <TabBtn label="Fallas" active={tab === 'fallas'} onPress={() => setTab('fallas')} />
-          <TabBtn label="Historial" active={tab === 'historial'} onPress={() => setTab('historial')} />
+          <TabBtn label="Actividad" active={tab === 'historial'} onPress={() => setTab('historial')} />
         </ScrollView>
       </View>
 
@@ -301,10 +301,10 @@ function BorradorView({ router, isPrivileged, onEmitted }: { router: any; isPriv
             <Feather name="zap" size={15} color={colors.primary} style={styles.infoBannerIcon} />
             <View style={styles.infoBannerTextContainer}>
               <Text style={[styles.infoBannerTitle, { color: colors.primary }]}>
-                Sincronización de Stock en Cola (Writeback)
+                Aplicación automática en caja
               </Text>
               <Text style={[styles.infoBannerSub, { color: colors.textMuted }]}>
-                Los cambios de existencia se registrarán como órdenes relativas (deltas) y el backend los aplicará automáticamente en el POS Hybrid.
+                Los cambios de existencia se enviarán a la cola y se aplicarán solos en el sistema Hybrid.
               </Text>
             </View>
           </View>
@@ -336,8 +336,8 @@ function BorradorView({ router, isPrivileged, onEmitted }: { router: any; isPriv
         {items.length === 0 ? (
           <View style={styles.empty}>
             <Feather name="file-text" size={36} color={colors.textDim} />
-            <Text style={[styles.emptyTitle, { color: colors.textMuted }]}>Borrador vacío</Text>
-            <Text style={[styles.emptySub, { color: colors.textDim }]}>
+            <Text style={[styles.emptyTitle, { color: colors.text }]}>Borrador vacío</Text>
+            <Text style={[styles.emptySub, { color: colors.textMuted }]}>
               Abre un producto en Inventario y toca{'\n'}"Agregar al borrador"
             </Text>
           </View>

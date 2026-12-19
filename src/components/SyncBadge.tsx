@@ -73,7 +73,18 @@ export function SyncBadge() {
         ]}
         activeScale={pressScale.icon}
         onPress={handleSync}
+        hitSlop={6}
         disabled={(isSyncing && !isStuck) || isRecess}
+        accessibilityRole="button"
+        accessibilityLabel={
+          isClosed
+            ? 'Sincronización inactiva (cerrado)'
+            : isRecess
+              ? 'Sincronización en pausa (receso)'
+              : isStuck
+                ? 'Reiniciar sincronización atascada'
+                : 'Sincronizar ahora'
+        }
       >
         {isSyncing && !isStuck ? (
           <ActivityIndicator size="small" color={colors.primary} />

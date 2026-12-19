@@ -44,10 +44,10 @@ export function TopProductsDonut({ data, loading, mode = 'ganancia' }: Props) {
   }
 
   const PALETTE = [
-    '#F5B200', // Dorado Base
-    '#009DF5', // Azul Eléctrico
-    '#F5005E', // Carmesí / Rosa Fuerte
-    '#00F552', // Verde Esmeralda Vibrante
+    colors.primary,    // Dorado marca (#F5B200)
+    colors.primaryDim, // Ámbar oscuro (#C48E00)
+    colors.success,    // Verde sobrio (#4CAF50)
+    colors.textMuted,  // Acero neutro (#888888)
   ];
 
   const pieData = top4.map((p, i) => ({
@@ -71,7 +71,7 @@ export function TopProductsDonut({ data, loading, mode = 'ganancia' }: Props) {
         {/* Glow Layers (Background) */}
         <View style={styles.glowLayer}>
           {Platform.OS === 'web' ? (
-            <View style={{ filter: 'blur(12px)', opacity: 1 }}>
+            <View style={{ filter: 'blur(8px)', opacity: 0.22 }}>
               <PieChart
                 data={glowData}
                 donut

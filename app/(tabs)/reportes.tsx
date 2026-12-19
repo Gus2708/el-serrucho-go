@@ -225,7 +225,7 @@ export default function Reportes() {
             {isAdmin ? (
               <>
                 {chartMode === 'items' ? (
-                  <SummaryPill label="Items Vendidos" value={`${reportTotals.items}`} color={colors.text} />
+                  <SummaryPill label="Items Vendidos" value={reportTotals.items.toLocaleString('en-US')} color={colors.text} />
                 ) : (
                   <SummaryPill label="Ingresos"  value={formatUSD(reportTotals.ingreso)}  color={colors.text}    />
                 )}
@@ -233,11 +233,11 @@ export default function Reportes() {
               </>
             ) : (
               <>
-                <SummaryPill label="Items Vendidos" value={`${reportTotals.items}`} color={colors.text} />
+                <SummaryPill label="Items Vendidos" value={reportTotals.items.toLocaleString('en-US')} color={colors.text} />
                 <SummaryPill label="Promedio Item/Venta" value={(reportTotals.items / (reportTotals.ventas || 1)).toFixed(1)} color={colors.primary} />
               </>
             )}
-            <SummaryPill label="Facturas"  value={`${reportTotals.ventas}`}         color={colors.text}    />
+            <SummaryPill label="Facturas"  value={reportTotals.ventas.toLocaleString('en-US')}         color={colors.text}    />
           </View>
         )}
 

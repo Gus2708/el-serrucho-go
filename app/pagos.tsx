@@ -103,6 +103,9 @@ function PagoRow({ pago, onToggleConciliado, editable }: PagoRowProps): React.Re
           hitSlop={10}
           style={[styles.checkBtn]}
           activeScale={pressScale.icon}
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: pago.conciliado }}
+          accessibilityLabel={`${pago.conciliado ? 'Desmarcar' : 'Marcar'} pago de ${pago.remitente || pago.asunto || 'Zelle'} como conciliado`}
         >
           <Feather
             name={pago.conciliado ? 'check-circle' : 'circle'}
@@ -173,6 +176,8 @@ export default function Pagos(): React.ReactElement {
             { backgroundColor: colors.surface, borderColor: colors.border },
           ]}
           activeScale={pressScale.icon}
+          accessibilityRole="button"
+          accessibilityLabel="Volver"
         >
           <Feather name="arrow-left" size={18} color={colors.textMuted} />
         </PressableScale>

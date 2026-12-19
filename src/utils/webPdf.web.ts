@@ -1,16 +1,46 @@
-import { jsPDF } from 'jspdf';
-import html2canvas from 'html2canvas-pro';
-
-const getHtml2Canvas = () => {
-  const h = html2canvas as any;
-  return typeof h === 'function' ? h : h.default || h;
+type Html2CanvasFn = (element: HTMLElement, options?: Record<string, unknown>) => Promise<HTMLCanvasElement>;
+type PdfLibraries = {
+  jsPDF: typeof import('jspdf').jsPDF;
+  renderHtml2Canvas: Html2CanvasFn;
 };
+
+let pdfLibsPromise: Promise<PdfLibraries> | null = null;
+
+function resolveHtml2Canvas(mod: unknown): Html2CanvasFn {
+  if (typeof mod === 'function') return mod as Html2CanvasFn;
+  if (mod && typeof mod === 'object' && 'default' in mod) {
+    const def = (mod as { default: unknown }).default;
+    if (typeof def === 'function') return def as Html2CanvasFn;
+  }
+  throw new Error('Unable to load html2canvas-pro renderer');
+}
+
+function loadPdfLibraries(): Promise<PdfLibraries> {
+  if (!pdfLibsPromise) {
+    pdfLibsPromise = Promise.all([
+      import('jspdf'),
+      import('html2canvas-pro'),
+    ])
+      .then(([jsPdfMod, html2CanvasMod]) => ({
+        jsPDF: jsPdfMod.jsPDF,
+        renderHtml2Canvas: resolveHtml2Canvas(html2CanvasMod),
+      }))
+      .catch((error) => {
+        pdfLibsPromise = null;
+        throw error;
+      });
+  }
+  return pdfLibsPromise;
+}
 
 /**
  * Converts an HTML document string to a PDF Blob using an isolated iframe
  * and html2canvas-pro + jsPDF for full CSS/color (oklch) fidelity.
  */
-export async function htmlToPdfBlob(html: string): Promise<Blob> {
+export async function htmlToPdfBlob(
+  html: string,
+  loadLibs: () => Promise<PdfLibraries> = loadPdfLibraries,
+): Promise<Blob> {
   if (typeof document === 'undefined' || typeof window === 'undefined') {
     return new Blob([html], { type: 'application/pdf' });
   }
@@ -47,9 +77,9 @@ export async function htmlToPdfBlob(html: string): Promise<Blob> {
     await new Promise(resolve => setTimeout(resolve, 150));
 
     const targetElement = (iframeDoc.querySelector('.ticket') as HTMLElement) || iframeDoc.body;
-    const renderFn = getHtml2Canvas();
+    const { jsPDF, renderHtml2Canvas } = await loadLibs();
 
-    const canvas = await renderFn(targetElement, {
+    const canvas = await renderHtml2Canvas(targetElement, {
       scale: 2,
       useCORS: true,
       logging: false,

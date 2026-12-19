@@ -376,7 +376,7 @@ function SparklineChartBase({ data, width, height = 70, viewMode }: Props) {
       {/* Time ticks — hora para horario, día para diario. Por encima del
           gradient bleed para que sean legibles. */}
       {ticks.map(({ idx, label, x }) => {
-        const left = Math.max(0, Math.min(w - tickWidth, x - tickWidth / 2));
+        const left = Math.max(4, Math.min(w - tickWidth - 4, x - tickWidth / 2));
         return (
           <View
             key={`tick-${idx}`}
@@ -393,8 +393,8 @@ function SparklineChartBase({ data, width, height = 70, viewMode }: Props) {
         );
       })}
 
-      {/* "Receso" label centrado en la banda gris */}
-      {hasLunch && (
+      {/* "Receso" label centrado en la banda gris solo si entra sin desbordar */}
+      {hasLunch && lunchWidth >= 46 && (
         <View
           pointerEvents="none"
           style={[
@@ -457,7 +457,7 @@ const styles = StyleSheet.create({
     paddingVertical: 1,
   },
   peakText: {
-    fontSize:      scaleFont(10),
+    fontSize:      scaleFont(11),
     fontFamily:    'JetBrainsMono_700Bold',
     letterSpacing: -0.2,
     textAlign:     'center',
@@ -468,9 +468,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   lunchText: {
-    fontSize:      scaleFont(9),
+    fontSize:      scaleFont(11),
     fontFamily:    'JetBrainsMono_500Medium',
-    letterSpacing: 0.8,
+    letterSpacing: 0.5,
     textTransform: 'uppercase',
     opacity:       0.85,
   },
@@ -480,10 +480,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   tickText: {
-    fontSize:      scaleFont(10),                    // ↑ de 8 — mejor legibilidad en móvil
+    fontSize:      scaleFont(11),
     fontFamily:    'JetBrainsMono_500Medium',
-    letterSpacing: 0.4,                   // ↑ de 0.3 — un poco más de aire
-    opacity:       0.95,                  // ↑ de 0.85 — sigue sutil pero ya no pálido
+    letterSpacing: 0.2,
+    opacity:       0.95,
   },
   nonWorkingOverlay: {
     ...StyleSheet.absoluteFillObject,

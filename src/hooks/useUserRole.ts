@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Platform } from 'react-native';
 import { supabase, Profile, UserRole } from '../lib/supabase';
@@ -61,11 +62,38 @@ function isOffline(): boolean {
   return typeof navigator !== 'undefined' && !navigator.onLine;
 }
 
+let activeRoleUserId: string | undefined;
+const roleUserListeners = new Set<() => void>();
+
+export function publishRoleSessionUserId(userId: string | undefined): void {
+  if (activeRoleUserId === userId) return;
+  activeRoleUserId = userId;
+  roleUserListeners.forEach((listener) => listener());
+}
+
+function subscribeRoleUserId(listener: () => void): () => void {
+  roleUserListeners.add(listener);
+  return () => {
+    roleUserListeners.delete(listener);
+  };
+}
+
+function getActiveRoleUserId(): string | undefined {
+  return activeRoleUserId;
+}
+
 export function useUserRole(userId?: string) {
+  const syncedUserId = useSyncExternalStore(
+    subscribeRoleUserId,
+    getActiveRoleUserId,
+    getActiveRoleUserId,
+  );
+  const resolvedUserId = userId ?? syncedUserId;
+
   return useQuery({
-    queryKey: ['user-role', userId],
+    queryKey: ['user-role', resolvedUserId ?? 'current'],
     queryFn: async () => {
-      let activeId = userId;
+      let activeId = resolvedUserId;
 
       if (isDemoActive() || activeId === DEMO_USER_ID) {
         return { role: 'admin' as const, is_active: true, profile: DEMO_PROFILE };
@@ -156,6 +184,7 @@ export function useUserRole(userId?: string) {
 }
 
 export function clearRoleCache() {
+  publishRoleSessionUserId(undefined);
   if (Platform.OS !== 'web') return;
   try { localStorage.removeItem(ROLE_CACHE_KEY); } catch {}
 }

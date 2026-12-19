@@ -14,7 +14,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { Session } from '@supabase/supabase-js';
 import { supabase } from '../src/lib/supabase';
-import { clearRoleCache } from '../src/hooks/useUserRole';
+import { clearRoleCache, publishRoleSessionUserId } from '../src/hooks/useUserRole';
 import { publishFacturaSession } from '../src/hooks/useFacturasProveedor';
 import { ThemeProvider, useTheme } from '../src/theme/ThemeContext';
 import { elSerrucho } from '../src/theme/brands/el-serrucho';
@@ -91,7 +91,7 @@ const queryPersister = createAsyncStoragePersister({
 const persistOptions = {
   persister: queryPersister,
   maxAge: 24 * 60 * 60_000,
-  buster: 'v1.2.24',
+  buster: 'v1.2.25',
   dehydrateOptions: {
     shouldDehydrateQuery: (query: { state: { status: string }; queryKey: readonly unknown[] }) =>
       query.state.status === 'success' && PERSISTED_QUERY_KEYS.has(String(query.queryKey[0])),
@@ -407,6 +407,7 @@ function RootLayout() {
     }, 2500);
 
     // ── INICIALIZACIÓN AUTH ──
+    let lastSeenAuthUserId: string | null = null;
     logBreadcrumb('auth: getSession iniciado');
     supabase.auth.getSession()
       .then(({ data, error }) => {
@@ -414,10 +415,14 @@ function RootLayout() {
           // Token expirado o revocado en el backend: limpiar storage local
           logBreadcrumb('auth: getSession error', { error: error.message });
           supabase.auth.signOut().catch(() => {});
+          lastSeenAuthUserId = null;
+          publishRoleSessionUserId(undefined);
           setSession(null);
           publishFacturaSession(null);
         } else {
           logBreadcrumb('auth: getSession resuelto', { haySesion: !!data.session });
+          lastSeenAuthUserId = data.session?.user?.id ?? null;
+          publishRoleSessionUserId(data.session?.user?.id);
           setSession(data.session);
           publishFacturaSession(data.session);
           notifyAuditSession('BOOT_SESSION', data.session);
@@ -427,6 +432,8 @@ function RootLayout() {
         logBreadcrumb('auth: excepcion en getSession', { error: String(err?.message || err) });
         console.warn('Supabase initialization error (clearing dead session):', err?.message || err);
         supabase.auth.signOut().catch(() => {});
+        lastSeenAuthUserId = null;
+        publishRoleSessionUserId(undefined);
         setSession(null);
         publishFacturaSession(null);
       })
@@ -437,14 +444,18 @@ function RootLayout() {
     // Suscripción a cambios de auth
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, s) => {
       logBreadcrumb(`auth: evento ${event}`);
+      const nextUserId = s?.user?.id ?? null;
+      const userChanged = nextUserId !== lastSeenAuthUserId;
+      lastSeenAuthUserId = nextUserId;
+      publishRoleSessionUserId(s?.user?.id);
       setSession(s);
       // The invoice editors check this account before every send and local write.
       publishFacturaSession(s);
       notifyAuditSession(event, s);
-      
-      // Al entrar o recuperar sesión, invalidamos solo lo relacionado con auth
-      // para que AuthGuard y useUserRole obtengan datos frescos inmediatamente.
-      if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION') {
+
+      // Al iniciar sesión o cambiar de cuenta, invalidamos auth y rol.
+      // Evitamos invalidar en INITIAL_SESSION para no duplicar la carga inicial.
+      if (event === 'SIGNED_IN' && userChanged) {
         queryClient.invalidateQueries({ queryKey: ['auth-session'] });
         queryClient.invalidateQueries({ queryKey: ['user-role'] });
       } else if (event === 'SIGNED_OUT') {

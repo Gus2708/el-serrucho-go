@@ -59,6 +59,9 @@ function NotifToggleRow({ icon, label, enabled, disabled, onToggle }: NotifToggl
         disabled={disabled}
         onPress={onToggle}
         hitSlop={8}
+        accessibilityRole="switch"
+        accessibilityLabel={label}
+        accessibilityState={{ checked: enabled, disabled }}
         style={({ pressed }) => [
           styles.toggleTrack,
           { backgroundColor: enabled ? colors.primary : colors.border },
@@ -160,6 +163,9 @@ export default function AdminUsuarios(): React.JSX.Element {
           style={[styles.backBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
           onPress={() => router.back()}
           activeScale={pressScale.icon}
+          hitSlop={6}
+          accessibilityRole="button"
+          accessibilityLabel="Volver"
         >
           <Feather name="chevron-left" size={22} color={colors.text} />
         </PressableScale>
@@ -214,6 +220,9 @@ export default function AdminUsuarios(): React.JSX.Element {
                       <Pressable
                         key={r.value}
                         disabled={esYo || saving || active}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Rol ${r.label} para ${u.display_name || u.email}`}
+                        accessibilityState={{ selected: active, disabled: esYo || saving || active }}
                         style={({ pressed }) => [
                           styles.segmentBtn,
                           active && { backgroundColor: colors.primary },
@@ -240,6 +249,9 @@ export default function AdminUsuarios(): React.JSX.Element {
                 {/* Toggle de activación */}
                 <PressableScale
                   disabled={esYo || saving}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${activo ? 'Desactivar' : 'Activar'} cuenta de ${u.display_name || u.email}`}
+                  accessibilityState={{ disabled: esYo || saving }}
                   style={[
                     styles.activeRow,
                     { borderColor: colors.border },

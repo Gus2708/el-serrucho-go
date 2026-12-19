@@ -20,7 +20,15 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array {
   return output;
 }
 
-async function subscribeWeb(): Promise<void> {
+let lastSyncedWebPushKey: string | null = null;
+let inFlightWebPushPromise: Promise<void> | null = null;
+
+export function resetWebPushSyncState(): void {
+  lastSyncedWebPushKey = null;
+  inFlightWebPushPromise = null;
+}
+
+async function runSubscribeWeb(): Promise<void> {
   if (typeof window === 'undefined' || !('serviceWorker' in navigator) || !('PushManager' in window)) return;
 
   const { data: { session } } = await supabase.auth.getSession();
@@ -44,7 +52,10 @@ async function subscribeWeb(): Promise<void> {
   const json = subscription.toJSON();
   if (!json.endpoint) return;
 
-  await supabase
+  const syncKey = `${empleadoId}:${json.endpoint}`;
+  if (lastSyncedWebPushKey === syncKey) return;
+
+  const { error } = await supabase
     .from('push_subscriptions')
     .upsert(
       {
@@ -55,6 +66,24 @@ async function subscribeWeb(): Promise<void> {
       },
       { onConflict: 'endpoint' },
     );
+
+  if (error) {
+    throw error;
+  }
+
+  lastSyncedWebPushKey = syncKey;
+}
+
+async function subscribeWeb(): Promise<void> {
+  if (inFlightWebPushPromise) {
+    return inFlightWebPushPromise;
+  }
+
+  inFlightWebPushPromise = runSubscribeWeb().finally(() => {
+    inFlightWebPushPromise = null;
+  });
+
+  return inFlightWebPushPromise;
 }
 
 // ── Native Push (Expo Push Token → FCM via Expo relay) ───────────────────────
@@ -158,8 +187,14 @@ export function usePushNotifications(): void {
     if (Platform.OS === 'web') {
       subscribeWeb().catch((e) => console.warn('[push] web subscribe failed:', e));
 
-      const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-        if (session) subscribeWeb().catch((e) => console.warn('[push] web re-subscribe:', e));
+      const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+        if (event === 'SIGNED_OUT') {
+          resetWebPushSyncState();
+          return;
+        }
+        if (session && (event === 'SIGNED_IN' || event === 'INITIAL_SESSION')) {
+          subscribeWeb().catch((e) => console.warn('[push] web re-subscribe:', e));
+        }
       });
       return () => subscription.unsubscribe();
     }
